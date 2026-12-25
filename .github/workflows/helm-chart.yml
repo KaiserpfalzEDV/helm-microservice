@@ -32,7 +32,9 @@ jobs:
       run: python3 -m pip install --user pyyaml
 
     - name: Build the chart dependencies
-      run: helm dependency build helm
+      run: |
+        helm repo add cnpg https://cloudnative-pg.io/charts/
+        helm dependency build helm
 
     - name: Lint the chart
       run: helm lint helm

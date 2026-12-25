@@ -87,6 +87,7 @@ jobs:
 
     - name: Package the chart
       run: |
+        helm repo add cnpg https://cloudnative-pg.io/charts/
         helm dependency build helm
         helm package helm --destination .dist
 
