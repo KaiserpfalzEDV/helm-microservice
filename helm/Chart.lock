@@ -2,8 +2,5 @@ dependencies:
 - name: cluster
   repository: https://cloudnative-pg.io/charts/
   version: 0.9.0
-- name: external-secrets
-  repository: https://charts.external-secrets.io
-  version: 0.9.0
-digest: sha256:94a7df84d4ef411e2a8faac7fb3bcb9afccb919108b7d6ebb67fb9f68673fc50
-generated: "2026-12-05T16:40:14.067233723+01:00"
+digest: sha256:f59a615e2c5586f8e1317c74762191700b838d879ef1a35d75bfbaac96389020
+generated: "2026-12-25T21:42:04.2601084+01:00"
