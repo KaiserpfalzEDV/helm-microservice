@@ -1,0 +1,12 @@
+{{- if .Values.smtp.enabled }}
+{{- $smtp := .Values.smtp }}
+---
+# Secret <fullname>-smtp: application-smtp.yaml with the complete Spring Boot mail configuration (spring.mail.*). The
+# deployment mounts it in /etc/spring, adds the directory to SPRING_CONFIG_ADDITIONAL_LOCATION, and includes the
+# profile "smtp". User name and password come from Bitwarden (smtp.username and smtp.password are the UUIDs of the
+# Bitwarden secrets); host, port, and sender address come from the values.
+{{- include "microservice.bitwardenProfileSecret" (dict "root" . "profile" "smtp" "refreshInterval" $smtp.refreshInterval
+  "config" (include "microservice.smtp.applicationConfig" .)
+  "keys" (list (list "username" $smtp.username "smtp.username")
+               (list "password" $smtp.password "smtp.password"))) }}
+{{- end }}

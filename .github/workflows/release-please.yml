@@ -1,0 +1,104 @@
+# Copyright (c) 2026 Roland T. Lichti
+# SPDX-License-Identifier: Apache-2.0
+#
+# Release automation (ADR-006): release-please reads the Conventional Commits on main and keeps one release pull
+# request. Merging it sets the version in helm/Chart.yaml, writes helm/CHANGELOG.md, and creates the tag v<version> and the
+# GitHub release. The job "publish" of the same run then checks, packages, and pushes the chart to
+# oci://quay.io/kaiserpfalzedv/helm (chart quay.io/kaiserpfalzedv/helm/microservice:<version>) with the organisation
+# secrets QUAY_ORG_USER and QUAY_ORG_TOKEN.
+#
+# A manual run with the input "publish" pushes the version that helm/Chart.yaml holds now, for example a pre-release.
+#
+# The job uses the installation token of the GitHub App of the organisation when the variable RELEASE_APP_CLIENT_ID
+# exists (pull requests of the app start the usual workflows), otherwise the GITHUB_TOKEN. Publication runs in this
+# workflow, so it works with both tokens.
+name: Release Please
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the version of helm/Chart.yaml to quay.io without a release"
+        type: boolean
+        default: false
+
+# One run at a time: two runs must not update the same release pull request.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release-please:
+    name: Release Pull Request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs['helm--release_created'] }}
+      tag_name: ${{ steps.release.outputs['helm--tag_name'] }}
+    steps:
+    - name: Create the token of the release app
+      id: app-token
+      if: vars.RELEASE_APP_CLIENT_ID != ''
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+    - name: Release Please
+      id: release
+      uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+      with:
+        token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        config-file: release-please-config.json
+        manifest-file: .release-please-manifest.json
+
+  check:
+    name: Checks
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true' || inputs.publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/helm-chart.yml
+
+  publish:
+    name: Publish to quay.io
+    needs: [ release-please, check ]
+    if: needs.release-please.outputs.release_created == 'true' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ needs.release-please.outputs.tag_name || github.ref }}
+
+    - name: Set up Helm
+      uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      with:
+        version: "v3.16.2"
+
+    - name: Package the chart
+      run: |
+        helm dependency build helm
+        helm package helm --destination .dist
+
+    - name: Log in to quay.io
+      env:
+        QUAY_USER: ${{ secrets.QUAY_ORG_USER }}
+        QUAY_TOKEN: ${{ secrets.QUAY_ORG_TOKEN }}
+      run: echo "${QUAY_TOKEN}" | helm registry login quay.io --username "${QUAY_USER}" --password-stdin
+
+    - name: Push the chart to quay.io
+      run: |
+        set -euo pipefail
+        package="$(ls .dist/microservice-*.tgz)"
+        helm push "${package}" oci://quay.io/kaiserpfalzedv/helm
+        echo "Published ${package##*/} to oci://quay.io/kaiserpfalzedv/helm" >> "${GITHUB_STEP_SUMMARY}"

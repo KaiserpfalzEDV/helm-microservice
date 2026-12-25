@@ -1,0 +1,313 @@
+{{- if .Values.redis.enabled }}
+{{- $name := include "microservice.redis.fullname" . }}
+{{- if not .Values.redis.sessionNamespace }}
+{{- fail "redis.sessionNamespace must not be empty: it is the key prefix the Redis ACL user is restricted to" }}
+{{- end }}
+{{- if and .Values.redis.exporter.enabled (not .Values.monitor.scraperPodLabels) }}
+{{- fail "monitor.scraperPodLabels must not be empty: without it every pod of monitor.namespace reaches the exporter" }}
+{{- end }}
+{{- $secretHash := include "microservice.redis.secretSources" (dict "root" . "hash" "") | sha256sum }}
+{{- $configHash := include "microservice.redis.additionalConfig" . | sha256sum }}
+{{ include "microservice.redis.secretSources" (dict "root" . "hash" $secretHash) }}
+---
+# Redis configuration added to the operator's redis.conf (the image includes redis-additional.conf). Redis reads it at
+# start; the checksum annotation of the Redis resource restarts it after a change.
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: {{ $name }}-config
+  labels:
+    {{- include "microservice.redis.labels" . | nindent 4 }}
+  annotations:
+    # Argo CD applies the Redis configuration before the Redis resource (sync wave 0).
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  redis-additional.conf: |
+    {{- include "microservice.redis.additionalConfig" . | nindent 4 }}
+---
+# Single-node Redis (OT-Container-Kit redis-operator); the operator creates the Service <fullname>-redis.
+# noinspection KubernetesUnknownResourcesInspection
+kind: Redis
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: redis.redis.opstreelabs.in/v1beta2
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "microservice.redis.labels" . | nindent 4 }}
+  annotations:
+    # The operator copies these annotations into the pod template: a change of the Secret sources (new passwords) or of
+    # redis-additional.conf restarts Redis, which reads user.acl (mounted with subPath) and its configuration only at
+    # start.
+    checksum/redis-secret: {{ $secretHash }}
+    checksum/redis-config: {{ $configHash }}
+spec:
+  kubernetesConfig:
+    image: {{ .Values.redis.image | quote }}
+    imagePullPolicy: {{ .Values.redis.imagePullPolicy }}
+    resources:
+      {{- toYaml .Values.redis.resources | nindent 6 }}
+  acl:
+    secret:
+      secretName: {{ $name }}
+      # Keep the application's plaintext password out of the Redis pod.
+      items:
+        - key: user.acl
+          path: user.acl
+  {{- if .Values.redis.exporter.enabled }}
+  # Metrics sidecar on port 9121 (operator default); the operator adds REDIS_ADDR=redis://localhost:6379.
+  redisExporter:
+    enabled: true
+    image: {{ .Values.redis.exporter.image | quote }}
+    imagePullPolicy: {{ .Values.redis.exporter.imagePullPolicy }}
+    resources:
+      {{- toYaml .Values.redis.exporter.resources | nindent 6 }}
+    env:
+      - name: REDIS_USER
+        value: {{ include "microservice.redis.exporterUsername" . | quote }}
+      - name: REDIS_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: {{ $name }}
+            key: exporter.password
+      # /scrape?target=<address> would connect to any address with the exporter's credentials.
+      - name: REDIS_EXPORTER_DISABLE_SCRAPE_ENDPOINT
+        value: "true"
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      capabilities:
+        drop: ["ALL"]
+  {{- end }}
+  redisConfig:
+    additionalRedisConfig: {{ $name }}-config
+  {{- if .Values.redis.storage.enabled }}
+  # External Secrets may still be generating the new passwords when Redis restarts. The init container waits until the
+  # Secret volume carries the config-hash this pod was rendered for; the kubelet refreshes the volume at its next pod
+  # sync (up to about a minute). The operator mounts additional volumes only through storage.volumeMount.
+  initContainer:
+    enabled: true
+    image: {{ .Values.redis.image | quote }}
+    imagePullPolicy: {{ .Values.redis.imagePullPolicy }}
+    command: ["sh", "-c"]
+    args:
+      - >-
+        until [ "$(cat /etc/redis-config-hash/config-hash 2>/dev/null)" = "$EXPECTED_CONFIG_HASH" ]; do
+        echo "Waiting for Secret {{ $name }} with config-hash $EXPECTED_CONFIG_HASH"; sleep 5; done
+    env:
+      - name: EXPECTED_CONFIG_HASH
+        value: {{ $secretHash | quote }}
+    resources:
+      limits:
+        cpu: 100m
+        memory: 32Mi
+      requests:
+        cpu: 10m
+        memory: 16Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      capabilities:
+        drop: ["ALL"]
+  {{- end }}
+  # The operator's default probe runs "redis-cli ping" as the default user, which is disabled.
+  livenessProbe:
+    tcpSocket:
+      port: 6379
+    initialDelaySeconds: 10
+    periodSeconds: 10
+  readinessProbe:
+    tcpSocket:
+      port: 6379
+    initialDelaySeconds: 5
+    periodSeconds: 10
+  podSecurityContext:
+    {{- toYaml .Values.redis.podSecurityContext | nindent 4 }}
+  securityContext:
+    {{- toYaml .Values.redis.securityContext | nindent 4 }}
+  {{- with .Values.redis.nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.redis.tolerations }}
+  tolerations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- if .Values.redis.storage.enabled }}
+  storage:
+    volumeClaimTemplate:
+      spec:
+        {{- with .Values.redis.storage.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.redis.storage.size }}
+    # Only the config-hash of the Secret, for the init container (the operator mounts it into Redis as well).
+    volumeMount:
+      volume:
+        - name: redis-config-hash
+          secret:
+            secretName: {{ $name }}
+            optional: true
+            items:
+              - key: config-hash
+                path: config-hash
+      mountPath:
+        - name: redis-config-hash
+          mountPath: /etc/redis-config-hash
+          readOnly: true
+  {{- end }}
+---
+# Only the application pods of this release reach Redis: not the other pods of the release (db-update job,
+# Configuration Watcher), not other releases in the namespace, not other namespaces. With the exporter, the Prometheus
+# pods (monitor.scraperPodLabels) in monitor.namespace reach its metrics port 9121, and nothing else. The Redis
+# pod opens no connections (the exporter reaches Redis on localhost), so all egress is denied. The operator copies the
+# labels of the Redis resource into the pod template, so the podSelector matches the Redis pod. The kubelet's TCP probes
+# come from the node, which the CNI admits without a rule (Cilium: allow-localhost). NetworkPolicies are additive: no
+# other policy may select the Redis pod with broader rules.
+kind: NetworkPolicy
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "microservice.redis.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress: []
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "microservice.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: {{ .Values.component | default "microservice" }}
+      ports:
+        - protocol: TCP
+          port: 6379
+    {{- if .Values.redis.exporter.enabled }}
+    - from:
+        # One element: the pods must match both selectors.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.monitor.namespace | default "monitoring" }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.monitor.scraperPodLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 9121
+    {{- end }}
+{{- if and .Values.redis.exporter.enabled .Values.monitor.enabled }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: PodMonitor
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: monitoring.coreos.com/v1
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "microservice.redis.labels" . | nindent 4 }}
+spec:
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  podMetricsEndpoints:
+    - port: redis-exporter
+      interval: {{ .Values.redis.exporter.interval }}
+      # A stable job label for the alerts below (the default is "<namespace>/<PodMonitor>").
+      relabelings:
+        # "action" is the CRD's default; set explicitly, because Argo CD compares list items as a whole.
+        - action: replace
+          targetLabel: job
+          replacement: {{ $name }}
+{{- $selector := printf "namespace=\"%s\",job=\"%s\"" .Release.Namespace $name }}
+{{- $hpa := .Values.autoscaling.enabled }}
+{{- $replicas := int .Values.replicaCount }}
+{{- $pods := printf "max by (namespace) (kube_horizontalpodautoscaler_status_current_replicas{namespace=\"%s\",horizontalpodautoscaler=\"%s\"})" .Release.Namespace (include "microservice.fullname" .) }}
+{{- $connections := printf "(max by (namespace) (redis_connected_clients{%s}) - 1)" $selector }}
+{{- $perPod := int .Values.redis.exporter.alerts.connectionsPerPod }}
+---
+# Memory against maxmemory, and the Redis client connections of the application against its pods: with autoscaling the
+# current replicas of the HorizontalPodAutoscaler, without it replicaCount (the connection alerts exist only when
+# replicaCount allows them). The exporter's own connection (open while it runs INFO) is subtracted.
+# noinspection KubernetesUnknownResourcesInspection
+kind: PrometheusRule
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: monitoring.coreos.com/v1
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "microservice.redis.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: {{ $name }}
+      rules:
+        - alert: RedisMemoryHigh
+          expr: |
+            max by (namespace, job) (redis_memory_used_bytes{ {{- $selector -}} })
+              / max by (namespace, job) (redis_memory_max_bytes{ {{- $selector -}} } > 0) > 0.8
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Redis {{ $name }} uses more than 80 % of maxmemory"
+            description: "At maxmemory Redis rejects writes (policy {{ .Values.redis.maxMemoryPolicy }}). Raise redis.maxMemory together with redis.resources.limits.memory."
+        - alert: RedisMemoryCritical
+          expr: |
+            max by (namespace, job) (redis_memory_used_bytes{ {{- $selector -}} })
+              / max by (namespace, job) (redis_memory_max_bytes{ {{- $selector -}} } > 0) > 0.9
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Redis {{ $name }} uses more than 90 % of maxmemory"
+            description: "At maxmemory Redis rejects writes (policy {{ .Values.redis.maxMemoryPolicy }}). Raise redis.maxMemory together with redis.resources.limits.memory."
+        {{- if or $hpa (gt $replicas 2) }}
+        - alert: RedisClientConnectionsMismatch
+          expr: |
+            {{- if $hpa }}
+            ({{ $pods }} > 2)
+              and on (namespace)
+            ({{ $connections }} != on (namespace) ({{ $pods }} * {{ $perPod }}))
+            {{- else }}
+            {{ $connections }} != {{ mul $replicas $perPod }}
+            {{- end }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Not every pod of {{ include "microservice.fullname" . }} keeps its Redis connection"
+            description: "More than two pods run, but the Redis client connections of the application differ from {{ $perPod }} per pod. Pods without a connection keep their sessions elsewhere or cannot reach Redis."
+        {{- end }}
+        {{- if or $hpa (gt $replicas 3) }}
+        - alert: RedisSingleClientConnection
+          expr: |
+            {{- if $hpa }}
+            ({{ $pods }} > 3)
+              and on (namespace)
+            ({{ $connections }} <= {{ $perPod }})
+            {{- else }}
+            {{ $connections }} <= {{ $perPod }}
+            {{- end }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Only one pod of {{ include "microservice.fullname" . }} uses Redis"
+            description: "More than three pods run, but the application has at most one pod's Redis client connections. Sessions are not shared between the pods."
+        {{- end }}
+{{- end }}
+{{- end }}

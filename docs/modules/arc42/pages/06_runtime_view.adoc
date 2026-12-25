@@ -1,0 +1,19 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Runtime View
+include::partial$config.adoc[]
+
+This chapter describes what happens when a release changes.
+
+== Change of an Option
+
+. Argo CD renders the chart and applies the changed `ExternalSecret`.
+. External Secrets reads the Bitwarden secrets and writes the Secret with `application-<profile>.yaml`.
+. The Configuration Watcher sees the label of the Secret and restarts the application.
+. Spring Boot reads the files in `/etc/spring` for the profiles in `SPRING_PROFILES_INCLUDE`.
+
+== Refresh of a Secret
+
+External Secrets reads each Bitwarden secret again after `refreshInterval` (default
+`secrets.defaultRefreshInterval`, `30m`). A changed value changes the Secret, and the Configuration Watcher restarts
+the application.

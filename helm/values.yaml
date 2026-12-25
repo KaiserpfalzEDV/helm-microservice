@@ -1,0 +1,555 @@
+global:
+  partOf: &partOf "changeme"
+  name: &name "changeme"
+  version: &version "0.0.1+changeme"
+  dbName: &dbName "changeme"
+  host: &host "changeme.change.com-com"
+  tlsIssuer: &tlsIssuer "changeme"
+
+nameOverride: *name
+fullnameOverride: *name
+partOf: *partOf
+component: app
+version: *version
+
+image:
+  repository: nginx
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: ""
+
+imagePullSecrets: []
+
+env: []
+envFrom: []
+
+podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroupChangePolicy: OnRootMismatch
+
+
+securityContext:
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  automount: false
+  annotations: {}
+  name: "" # defaults to "<fullname>-app" (with create: true) or "default"
+  configurationWatcher:
+    enabled: false
+    image: springcloud/spring-cloud-kubernetes-configuration-watcher:3.3.0@sha256:61ed103e84c18108ae30b9048350012969f2e81ad6439266835d066b262b7ea8
+    refreshDelay: 120000
+    nodeSelector:
+      kubernetes.io/arch: amd64
+
+probes:
+  enabled: true
+  default: true
+  startup: {}
+  liveness: {}
+  readiness: {}
+
+
+resources:
+  limits:
+    cpu: '2'
+    memory: 2Gi
+  requests:
+    cpu: 500m
+    memory: 1280Mi
+
+externalDb: {}
+  
+
+tmpSize: 500Mi
+
+mounts: []
+
+# Init containers of the application pod, as complete container specs (name, image, command, volumeMounts, ...). The
+# chart renders them as a template, so values such as "{{ .Values.image.tag }}" work, and copies them into the
+# Deployment in the given order. They can mount the volume "tmp" and the volumes of dataImages and mounts by name.
+initContainers: []
+
+# Data images: OCI images whose content the pods mount read-only as Kubernetes image volumes (Kubernetes 1.36 or
+# newer, containerd 2.1 or newer), e.g. the schema image and the data image of a system. Each entry:
+#   name:        volume name (DNS label, unique among the volumes of the pod)
+#   repository:  image repository, e.g. quay.io/paladinsinn/codex-data-open
+#   tag:         image tag; required unless digest is set
+#   digest:      image digest (sha256:...); takes precedence over tag
+#   pullPolicy:  IfNotPresent (default), Always, or Never
+#   mountPath:   where the containers see the content of the image
+#   subPath:     directory inside the image to mount instead of the whole image (optional)
+#   deployment:  mount into the application container (default true); init containers can mount it by name
+#   dbUpdate:    mount into the db-update job (default false)
+# Example (Torg Codex, ADR-047): the application and the job read the data image at /data, only the job reads the
+# schema image at /schema.
+#   dataImages:
+#     - name: schema
+#       repository: quay.io/paladinsinn/codex-data-schema
+#       tag: 1.5.0
+#       mountPath: /schema
+#       subPath: schema
+#       deployment: false
+#       dbUpdate: true
+#     - name: data
+#       repository: quay.io/paladinsinn/codex-data-open
+#       tag: 1.5.0
+#       mountPath: /data
+#       subPath: data
+#       dbUpdate: true
+dataImages: []
+
+replicaCount: 1
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+  containerPort: 8080
+
+metrics:
+  enabled: false
+  exposeMetrics: false
+  type: ClusterIP
+  port: 8081
+  containerPort: 8081
+
+ingress:
+  enabled: false
+  className: "traefik"
+  annotations: {}
+    # kubernetes.io/ingress.class: nginx
+    # kubernetes.io/tls-acme: "true"
+  host: *host
+
+
+secrets:
+  store:
+    kind: ClusterSecretStore
+    name: bitwarden-secret-store
+  defaultRefreshInterval: 30m
+
+externalSecrets: []
+#- name: "changeme" # Will be prefixed by $fullname
+#  refreshInterval: "" # Will default to hashiCorpVault.refreshInterval or 30m
+#  vaultKey: ""
+#  keys:
+#  - secretKey: changeme
+#    vaultKey: "" # defaults to externalSecrets[].vaultKey
+#    vaultProperty: changeme
+#    conversionStrategy: ""
+#    decodingStrategy: ""
+#    metadataPolicy: ""
+
+
+# Sign-in with OpenID Connect (spring.security.oauth2.*): the Secret "<fullname>-sso" with application-sso.yaml
+# (External Secrets, watched by the Configuration Watcher). The application gets the Spring profile "sso":
+#   /etc/spring/application-sso.yaml   (SPRING_CONFIG_ADDITIONAL_LOCATION)
+# It holds the client registration and provider "sso", the JWT resource server (audience: the client id), and the
+# properties kp.sso.roles-claim, kp.sso.groups-claim, and kp.sso.role-group-parent that the applications read.
+sso:
+  enabled: false
+  issuerUri: "" # e.g. https://sso.example.org/realms/<realm>
+  clientId: "" # Bitwarden UUID
+  clientSecret: "" # Bitwarden UUID
+  refreshInterval: "" # defaults to secrets.defaultRefreshInterval
+  # client-authentication-method of the registration; empty leaves it out (Spring default client_secret_basic).
+  clientAuthenticationMethod: client_secret_post
+
+  authorizationGrantType: authorization_code
+  redirectUri: "{baseUrl}/login/oauth2/code/sso"
+
+  scopes: [openid,profile,email,roles]
+  userNameAttribute: preferred_username
+  # kp.sso.roles-claim: path of the claim with the roles, segments separated by dots, e.g.
+  # resource_access.<client>.roles. Empty leaves it out.
+  rolesAttribute: roles
+  # kp.sso.groups-claim: claim with the groups. Empty leaves it out.
+  groupsAttribute: groups
+  # kp.sso.role-group-parent: parent group of the role groups, without slashes (the applications read only the exact
+  # paths /<parent>/<role>). Empty leaves it out (top-level groups).
+  roleGroupParent: ""
+  # Identity provider of the JWT resource server when discord.auth.enabled is also set: "sso" writes it into
+  # application-sso.yaml, "discord" into application-discord-auth.yaml (issuer and audience still those of the SSO).
+  jwtIDP: sso
+
+# Field encryption (torg.encryption.*, AES-256-GCM): the Secret "<fullname>-encryption" with
+# application-encryption.yaml (External Secrets, watched by the Configuration Watcher). The application gets the Spring
+# profile "encryption":
+#   /etc/spring/application-encryption.yaml   (SPRING_CONFIG_ADDITIONAL_LOCATION)
+# Every stored value carries the id of its key. NEVER rename, change, or remove a key while data is encrypted with it;
+# to rotate, add a key and switch currentKey, the old keys stay.
+encryption:
+  enabled: false
+  currentKey: "" # id of the key for new values (torg.encryption.current-key)
+  refreshInterval: "" # defaults to secrets.defaultRefreshInterval
+  # Keys (torg.encryption.keys.<id>), each with an id of 1 to 32 characters [A-Za-z0-9_-] and the vaultKey: the
+  # Bitwarden UUID of a secret with the Base64 of 32 random bytes (e.g. openssl rand -base64 32).
+  keys: []
+  #- id: local
+  #  vaultKey: "" # Bitwarden UUID
+
+tls:
+    enabled: false
+    clusterIssuer: *tlsIssuer
+
+applicationConfig:
+  enabled: false
+  type: yaml
+  data:
+    application:
+      name: changeme
+
+monitor:
+  enabled: false
+  namespace: monitoring
+  # Labels of the Prometheus pods in monitor.namespace: only they reach the metrics ports of Redis (9121) and
+  # PostgreSQL (9187).
+  scraperPodLabels:
+    app.kubernetes.io/name: prometheus
+  email: ""
+
+# One-time database update job: runs a db-updater image (https://github.com/Paladins-Inn/db-updater) with the
+# application's Liquibase changelogs before every rollout (Argo CD hook / Helm pre-install,pre-upgrade hook).
+dbUpdate:
+  enabled: false
+  # Argo CD hook phase. PreSync updates the database before the Deployment changes; it requires the database and
+  # its secret to exist before the sync. Use Sync (with a later sync wave than the database) when this chart
+  # creates the database itself (postgres.enabled).
+  hook: PreSync
+  image:
+    repository: changeme
+    # Defaults to image.tag, so the database update and the application have the same version.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Secret with the JDBC URL and credentials. Defaults to "<fullname>-app", the application secret of a
+  # Cloud Native PostgreSQL cluster; the key names are those of CNPG.
+  database:
+    secretName: ""
+    jdbcUriKey: jdbc-uri
+    usernameKey: username
+    passwordKey: password
+  # Command and arguments of the container; empty keeps the entrypoint of the image. A db-updater that reads its
+  # changelogs from data images (dataImages with dbUpdate: true) needs them on the classpath, e.g.
+  #   command: [java, -XX:MaxRAMPercentage=75.0, "-Dloader.path=/schema,/data", -cp, /app.jar,
+  #             org.springframework.boot.loader.launch.PropertiesLauncher]
+  #   args: [--update-database]
+  command: []
+  args: []
+  # Additional environment, e.g. LIQUIBASE_CONTEXTS, LIQUIBASE_LABELS or LIQUIBASE_DEFAULT_SCHEMA.
+  env: []
+  backoffLimit: 1
+  activeDeadlineSeconds: 900
+  resources:
+    limits:
+      cpu: '1'
+      memory: 768Mi
+    requests:
+      cpu: 100m
+      memory: 384Mi
+
+# Argo CD Image Updater (https://argocd-image-updater.readthedocs.io/en/stable/): an ImageUpdater resource that lets
+# the updater follow new tags of the application image and write them back. The cluster needs the updater and its
+# CRD; the AppProject of the Application must allow the namespace of the resource as destination.
+# With the Git write-back, the updater writes image.repository and image.tag into writeBack.valuesFile. Add that file
+# as the last values file of the Application, so it overrides image.repository and image.tag.
+# Neither dbUpdate.image nor dataImages follow the updater.
+imageUpdater:
+  enabled: false
+  # Namespace of the Argo CD Applications; the updater reads ImageUpdater resources only there.
+  namespace: argocd
+  # Exact name of the Argo CD Application of this release. Defaults to the release name, which Argo CD sets to the
+  # Application name. Glob characters (* ? [ ]) are rejected, so the updater cannot change other Applications.
+  application: ""
+  # Alias of the image inside the ImageUpdater.
+  alias: app
+  # Image to follow. Defaults to image.repository.
+  imageName: ""
+  # newest-build (newest build date), semver, digest, alphabetical, or calver.
+  updateStrategy: newest-build
+  # Tags to consider: "regexp:<expression>" or "any". The default allows only tags that end with a commit hash, e.g.
+  # 1.5.0-f158282 or 1.5.1-SNAPSHOT-044e3e9, and leaves out moving tags such as latest, 1.5.1-SNAPSHOT, and the
+  # release tag 1.5.0, which names the same image as its commit-hash tag. Use semver with
+  # "regexp:^[0-9]+\\.[0-9]+\\.[0-9]+$" for an instance that runs only releases.
+  allowTags: 'regexp:^[0-9]+\.[0-9]+\.[0-9]+(-.+)?-[0-9a-f]{7,40}$'
+  # Glob patterns of tags to leave out.
+  ignoreTags: []
+  # Registry credentials for this image, e.g. pullsecret:argocd/quay-io (the Secret must be in imageUpdater.namespace).
+  # Empty uses the credentials of the registry configuration of the updater.
+  pullSecret: ""
+  writeBack:
+    # git:secret:<secret> commits with the credentials of a Secret in imageUpdater.namespace; "argocd" changes only
+    # the Application (lost on the next sync of a parent Application).
+    method: git:secret:image-updater-git
+    # Required for the Git write-back: the GitOps repository that holds writeBack.valuesFile.
+    repository: ""
+    branch: main
+    # Required for the Git write-back: path of the values file in the repository, from its root with a leading "/",
+    # e.g. /pandur/<area>/config/<application>.image.yml.
+    valuesFile: ""
+
+# Single-node Redis as Spring Session store (OT-Container-Kit redis-operator, External Secrets Password generator).
+# Creates the Redis "<fullname>-redis" (and its Service) and the Secret "<fullname>-redis" with a generated password
+# and application-redis.yaml (watched by the Configuration Watcher).
+# The application gets the Spring profile "redis":
+#   /etc/spring/application-redis.yaml   (SPRING_CONFIG_ADDITIONAL_LOCATION)
+# The application needs spring-boot-starter-session-data-redis.
+redis:
+  enabled: false
+  image: quay.io/opstree/redis:v7.0.15
+  imagePullPolicy: IfNotPresent
+  # ACL user of the application; defaults to the fullname.
+  username: ""
+  # Spring Session key prefix (spring.session.data.redis.namespace); the ACL user may only use keys below it.
+  sessionNamespace: "spring:session"
+  # Spring Session settings of application-redis.yaml. A change renews the Redis passwords (see README).
+  session:
+    # spring.session.servlet.filter-dispatcher-types; Spring's default is [async, error, request].
+    filterDispatcherTypes: [request, error]
+    # spring.session.data.redis.save-mode: on-set-attribute, on-get-attribute, or always.
+    saveMode: on-set-attribute
+    # spring.session.data.redis.flush-mode: on-save or immediate.
+    flushMode: on-save
+  # ACL command rules of the application user. +info is used by the actuator Redis health indicator.
+  commands: "-@all +@read +@write +@keyspace +@connection -@dangerous +info"
+  password:
+    length: 48
+    digits: 12
+  # Memory limit of the Redis data set (Redis "maxmemory", file redis-additional.conf of the ConfigMap
+  # "<fullname>-redis-config"); exported as redis_memory_max_bytes and used by the memory alerts. About 60 % of
+  # resources.limits.memory: the rest covers fork copy-on-write of RDB snapshots and AOF rewrites (persistence is on
+  # with storage), fragmentation, and client buffers. Change both values together; Redis restarts by itself.
+  maxMemory: 150mb
+  # noeviction: a full Redis rejects writes (sign-ins fail) instead of silently dropping sessions; the memory alerts
+  # fire before. volatile-lru would sign out the least recently used sessions instead.
+  maxMemoryPolicy: noeviction
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 20m
+      memory: 64Mi
+  podSecurityContext:
+    runAsUser: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  # Security context of the Redis container, as the Pod Security Standard "restricted" requires it (the exporter and
+  # the init container have the same). The image's entrypoint writes redis.conf below /etc/redis, so the root file
+  # system stays writable.
+  securityContext:
+    allowPrivilegeEscalation: false
+    runAsNonRoot: true
+    capabilities:
+      drop: ["ALL"]
+  # Prometheus metrics of Redis: redis_exporter as sidecar of the Redis pod on port 9121. It signs in as its own ACL
+  # user with a generated password, may read no keys and run only the commands below. With monitor.enabled a
+  # PodMonitor scrapes it; the NetworkPolicy of Redis admits monitor.namespace on port 9121.
+  exporter:
+    enabled: true
+    image: quay.io/opstree/redis-exporter:v1.89.0
+    imagePullPolicy: IfNotPresent
+    # ACL user of the exporter; defaults to "<redis username>-exporter".
+    username: ""
+    # Only INFO is required (it also reports maxmemory); the exporter skips the metrics of every other command that the
+    # ACL refuses. Not granted on purpose: SLOWLOG GET (returns command arguments such as session ids) and CONFIG GET
+    # (returns the whole configuration).
+    commands: "-@all +ping +info +client|setname +latency|latest +latency|histogram +slowlog|len"
+    interval: 30s
+    # PrometheusRule "<fullname>-redis" (with monitor.enabled): memory above 80 % (warning) and 90 % (critical) of
+    # maxMemory; with more than two application pods a warning when the application's Redis client connections
+    # differ from pods x connectionsPerPod, with more than three pods a critical alert when they are at most
+    # connectionsPerPod (only one pod uses Redis). Each for 5 minutes. The pods are the current replicas of the
+    # HorizontalPodAutoscaler with autoscaling.enabled, otherwise replicaCount. The exporter's own connection is not
+    # counted.
+    alerts:
+      # Redis client connections of one application pod (Spring Data Redis with Lettuce shares one connection).
+      connectionsPerPod: 1
+    resources:
+      limits:
+        cpu: 100m
+        memory: 64Mi
+      requests:
+        cpu: 10m
+        memory: 16Mi
+  # Without storage, sessions are lost when the Redis pod restarts, and Redis starts without waiting for a renewed
+  # Secret (the operator mounts the start guard's volume only through storage.volumeMount).
+  storage:
+    enabled: true
+    storageClassName: ""
+    size: 10Gi
+  nodeSelector: {}
+  tolerations: []
+
+# RabbitMQ messaging on the shared cluster broker (RabbitMQ Messaging Topology Operator).
+# Creates the User "<user.name>" (the operator generates its credentials into the Secret "<user.name>-user-credentials"),
+# its Permission, the Exchanges, Queues and Bindings listed below (all rabbitmq.com/v1beta1), and the Secret
+# "<fullname>-messaging" with application-messaging.yaml. External Secrets builds it from the operator's Secret through
+# the SecretStore "<fullname>-secret-reader" (Kubernetes provider, ServiceAccount and Role of the same name, read access
+# to the generated Secrets only). The vhost and the onboarding of the namespace
+# (rabbitmq.com/topology-allowed-namespaces on the broker) are central prerequisites and not created here.
+# The application gets the Spring profile "messaging":
+#   /etc/spring/application-messaging.yaml   (SPRING_CONFIG_ADDITIONAL_LOCATION)
+# The application must not declare exchanges, queues or bindings: it has no configure permission.
+messaging:
+  enabled: false
+  refreshInterval: "" # defaults to secrets.defaultRefreshInterval
+  host: rabbitmq.messaging.svc
+  port: 5672
+  # Required when enabled: the vhost of the application, created centrally.
+  vhost: ""
+  rabbitmqClusterReference:
+    name: rabbitmq
+    namespace: messaging
+  user:
+    # Defaults to the fullname.
+    name: ""
+  # Prefix of the exchange and queue names of the application; defaults to the fullname. The permissions are
+  # configure "^$", write and read "^<prefix>\\..*" (regex-escaped).
+  prefix: ""
+  # permissions:
+  #   write: "^custom\\..*"
+  #   read: "^custom\\..*"
+  # Exchanges the application publishes to, e.g. "<prefix>.events".
+  exchanges: []
+  #- name: torg-codex.events
+  #  type: topic        # default topic
+  #  durable: true      # default true
+  #  autoDelete: false  # default false
+  #  arguments: {}
+  # Queues the application consumes from, e.g. "<prefix>.<purpose>". Most queue properties cannot be changed later.
+  queues: []
+  #- name: torg-codex.cluster-events
+  #  type: quorum       # quorum (default), classic or stream
+  #  durable: true      # default true
+  #  autoDelete: false  # default false
+  #  arguments: {}      # e.g. x-max-age: 10m for a stream
+  bindings: []
+  #- source: torg-codex.events
+  #  destination: torg-codex.cluster-events
+  #  destinationType: queue  # default queue
+  #  routingKey: "torg-codex.cluster.#"
+  #  arguments: {}
+
+postgres:
+  enabled: false
+  # true: the application gets the Spring profile "jdbc" with /etc/spring/application-jdbc.yaml (Secret
+  # "<fullname>-jdbc", built by External Secrets from the Secret "<cluster>-app" of CloudNativePG through the SecretStore
+  # "<fullname>-secret-reader"). Disable when the application reads credentials from a mounted Secret.
+  injectEnvironment: true
+  # Lazy connection loading in application-jdbc.yaml: "" (off), "-r" (read-only pool on the service "<cluster>-r", every
+  # instance), or "-ro" (service "<cluster>-ro", replicas only). Sets spring.datasource.connection-fetch=lazy and
+  # readonly.datasource.* (enabled, target, url).
+  lazyConnections: ""
+  fullnameOverride: *dbName
+  secret: {}
+  cluster:
+    instances: 1
+    resources:
+      limits:
+        cpu: "1"
+        memory: 512Mi
+      requests:
+        cpu: 100m
+        memory: 256Mi
+    initdb:
+      database: app
+      owner: app
+      postInitApplicationSQL:
+        - ALTER ROLE app WITH SUPERUSER
+    # Metrics of the cluster: the subchart creates the PodMonitor "<cluster>-cluster-podmonitor" (port 9187). With
+    # monitor.enabled this chart adds the PrometheusRule "<fullname>-postgres" (see cnpg.alerts); the subchart's own
+    # PrometheusRule stays disabled, because this chart renders the same CloudNativePG default alerts and leaves out
+    # CNPGClusterHACritical and CNPGClusterHAWarning for a single instance (they always fire there).
+    monitoring:
+      enabled: false
+      prometheusRule:
+        enabled: false
+        # CloudNativePG default alerts to leave out in addition.
+        excludeRules: []
+        # Labels added to every CloudNativePG default alert.
+        additionalLabels: {}
+
+# Network access and alerts that this chart adds to the CloudNativePG cluster of postgres.enabled. They live outside
+# "postgres", whose values belong to the cluster subchart.
+cnpg:
+  # The CloudNativePG operator, which reaches every instance on the ports 8000 (status) and 5432.
+  operator:
+    namespace: cnpg-system
+    podLabels:
+      app.kubernetes.io/name: cloudnative-pg
+  # NetworkPolicy "<fullname>-postgres": PostgreSQL (5432) only for the application pods of the release, the db-update
+  # job, the operator, and the cluster's own pods (replication); the status port 8000 only for the operator and the
+  # cluster's own pods; the metrics port 9187 (with postgres.cluster.monitoring.enabled) only for the Prometheus pods
+  # (monitor.scraperPodLabels in monitor.namespace). Egress stays open: the instance manager talks to the Kubernetes
+  # API and, with backups, to the object store.
+  networkPolicy:
+    enabled: true
+    # Further clients of port 5432 as NetworkPolicy peers, e.g.
+    # - podSelector: {matchLabels: {app.kubernetes.io/name: pgadmin}}
+    extraClients: []
+  # Alerts of the PrometheusRule "<fullname>-postgres" (with postgres.cluster.monitoring.enabled and monitor.enabled).
+  alerts:
+    # Connections of one application pod: its pool's minimum idle and maximum size (Spring Boot with Hikari:
+    # spring.datasource.hikari.minimum-idle and maximum-pool-size).
+    minConnectionsPerPod: 1
+    maxConnectionsPerPod: 10
+    # A transaction open longer than this blocks vacuum and holds locks.
+    longTransactionSeconds: 300
+    # Transaction id age (wraparound at about 2.1 billion stops all writes).
+    xidAgeWarning: 1000000000
+    xidAgeCritical: 1500000000
+    # With postgres.backups.enabled: the newest successful backup must not be older (warning; critical at twice the
+    # age). Daily scheduled backups plus two hours of slack.
+    backupMaxAgeHours: 26
+
+# Spring Boot mail (spring.mail.*): the Secret "<fullname>-smtp" with application-smtp.yaml (External Secrets,
+# watched by the Configuration Watcher). The application gets the Spring profile "smtp":
+#   /etc/spring/application-smtp.yaml   (SPRING_CONFIG_ADDITIONAL_LOCATION)
+# Port 465 uses implicit TLS, every other port mandatory STARTTLS.
+smtp:
+  enabled: false
+  host: "" # fqdn of the SMTP server
+  port: 587
+  username: "" # Bitwarden UUID
+  password: "" # Bitwarden UUID
+  fromAddress: "" # Text in form of "Roland T. Lichti <rlichti@kaiserpfalz-edv.de>"
+  refreshInterval: "" # defaults to secrets.defaultRefreshInterval
+
+# Discord (External Secrets from secrets.store, watched by the Configuration Watcher), each part with its own Secret and
+# Spring profile:
+#   /etc/spring/application-discord-auth.yaml   profile "discord-auth": OAuth2 client registration and provider "discord"
+#   /etc/spring/application-discord-bot.yaml    profile "discord-bot": discord.bot.* of the bot
+discord:
+  auth:
+    enabled: false
+    clientId: "" # Bitwarden UUID
+    clientSecret: "" # Bitwarden UUID
+    redirectUri: "" # defaults to "{baseUrl}/login/oauth2/code/discord"
+    scopes: [identify, email, connections]
+  bot:
+    enabled: false
+    applicationId: "" # Bitwarden UUID
+    publicKey: "" # Bitwarden UUID
+    token: "" # Bitwarden UUID

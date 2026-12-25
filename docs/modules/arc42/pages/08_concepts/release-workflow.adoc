@@ -1,0 +1,35 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Release Workflow
+include::partial$config.adoc[]
+
+This concept describes the way from a commit to a published chart. {adr-006} defines the decision.
+
+== Development
+
+. Commit with a Conventional Commit message and sign-off (`git commit -s`).
+. Push to a branch and open a pull request, or push small changes to `main`.
+
+The workflow `helm-chart.yml` runs `helm lint` and all rendering checks for every push and pull request.
+
+== Release
+
+. release-please reads the commits on `main` and keeps the release pull request `chore(main): release <version>`
+  up to date.
+. Review the release pull request: the new version in `helm/Chart.yaml` and the new section of `helm/CHANGELOG.md`.
+. Merge the release pull request.
+
+release-please then creates the tag `v<version>` and the GitHub release. The same workflow run packages the chart
+and pushes it to `oci://quay.io/kaiserpfalzedv/helm`.
+
+== Manual Publication
+
+Start the workflow `release-please.yml` by hand (**Run workflow**) with the input `publish` to push the version that
+`helm/Chart.yaml` holds now, for example a pre-release for tests. A version on Quay is overwritten when it is pushed
+again.
+
+== Use of the Chart
+
+Install a release with `helm install <release> oci://quay.io/kaiserpfalzedv/helm/microservice --version <version>`.
+In an Argo CD Application, set `repoURL: quay.io/kaiserpfalzedv/helm`, `chart: microservice`, and
+`targetRevision: <version>`.

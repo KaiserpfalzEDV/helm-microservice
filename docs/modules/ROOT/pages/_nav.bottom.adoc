@@ -1,0 +1,6 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+include::ROOT:partial$config.adoc[]
+* Appendix
+** xref:ROOT:glossary.adoc[]
+** xref:ROOT:bibliography.adoc[]

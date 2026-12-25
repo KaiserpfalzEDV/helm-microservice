@@ -1,0 +1,120 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Single Sign-On
+include::partial$config.adoc[]
+:description: Sign-in with OpenID Connect and the JWT resource server of the microservice.
+
+The chart can configure the sign-in with OpenID Connect (`spring.security.oauth2.*`).
+This page describes the Secret, the profile, and the properties that the chart sets.
+
+== Enabling Single Sign-On
+
+Set `sso.enabled: true`.
+The chart creates the `ExternalSecret` `<fullname>-sso` from the store `secrets.store`.
+Its only key `application-sso.yaml` is mounted in `/etc/spring`.
+The application gets the profile `sso` in `SPRING_PROFILES_INCLUDE` and the directory in
+`SPRING_CONFIG_ADDITIONAL_LOCATION`.
+See xref:configuration/spring-configuration-files.adoc[].
+
+A missing `sso.issuerUri`, `sso.clientId`, or `sso.clientSecret` stops the rendering.
+
+== Properties
+
+The file `application-sso.yaml` sets the following.
+
+=== Client Registration
+
+The client registration `sso` below `spring.security.oauth2.client`:
+
+[cols="2,3",options="header"]
+|===
+| Property | Value
+
+| client id, client secret
+| the Bitwarden secrets whose UUIDs are `sso.clientId` and `sso.clientSecret`
+
+| `client-authentication-method`
+| `sso.clientAuthenticationMethod` (default `client_secret_post`); an empty value leaves it out, so Spring uses
+  `client_secret_basic`
+
+| `authorization-grant-type`
+| `sso.authorizationGrantType`
+
+| `redirect-uri`
+| `sso.redirectUri` (default `{baseUrl}/login/oauth2/code/sso`)
+
+| `scope`
+| `sso.scopes`
+|===
+
+=== Provider
+
+The provider `sso`:
+
+* `issuer-uri` from `sso.issuerUri`.
+* `user-name-attribute` from `sso.userNameAttribute`.
+
+=== JWT Resource Server
+
+`spring.security.oauth2.resourceserver.jwt` has the `issuer-uri` from `sso.issuerUri`.
+The client id is the only entry of `audiences`.
+There is no separate API audience.
+
+=== Roles and Groups
+
+The applications read these properties.
+An empty value leaves the property out.
+
+[cols="2,3",options="header"]
+|===
+| Property | Value
+
+| `kp.sso.roles-claim`
+| `sso.rolesAttribute`: the path of the claim, with segments separated by dots, for example
+  `resource_access.<client>.roles`
+
+| `kp.sso.groups-claim`
+| `sso.groupsAttribute`
+
+| `kp.sso.role-group-parent`
+| `sso.roleGroupParent`: the parent group of the role groups, without slashes
+|===
+
+The applications read only the exact paths `/<parent>/<role>`.
+An empty `sso.roleGroupParent` means top-level groups.
+A `sso.roleGroupParent` with a slash stops the rendering.
+
+== JWT Resource Server With Discord
+
+With `discord.auth.enabled`, both files could configure the JWT resource server.
+`sso.jwtIDP` decides which file does:
+
+[cols="1,3",options="header"]
+|===
+| `sso.jwtIDP` | Effect
+
+| `sso` (default)
+| The chart writes the resource server into `application-sso.yaml`.
+
+| `discord`
+| The chart writes the resource server into `application-discord-auth.yaml`.
+|===
+
+In both cases, issuer and audience are those of the SSO, because Discord issues opaque tokens.
+Any other value of `sso.jwtIDP` stops the rendering.
+See xref:configuration/discord.adoc[].
+
+== Restart After a Change
+
+The Secret carries the label `spring.cloud.kubernetes.secret`.
+With `serviceAccount.configurationWatcher.enabled`, the {gloss_configuration-watcher} restarts the application after a
+change.
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-sso.sh
+----

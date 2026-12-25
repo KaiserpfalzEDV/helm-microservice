@@ -1,0 +1,81 @@
+# Copyright (c) 2026 Roland T. Lichti
+# SPDX-License-Identifier: Apache-2.0
+#
+# Issue form for bug reports.
+name: Something is broken
+description: Tell us when the chart does not render or deploy as it should.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping us! You may write in English or German.
+
+        **Never post passwords, tokens, Bitwarden UUIDs of production secrets, or other secret values.**
+        Replace them with placeholders before you paste values or rendered manifests.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the chart?
+      options:
+        - Deployment, Service, or Ingress
+        - PostgreSQL (CloudNativePG)
+        - Redis session store
+        - Messaging (RabbitMQ)
+        - Mail (SMTP)
+        - Single sign-on (SSO)
+        - Field encryption
+        - Discord
+        - Init containers and data images
+        - Argo CD Image Updater
+        - Monitoring and alerts
+        - Documentation
+        - I am not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Chart version
+      description: The version you installed, for example from `helm list` or the Argo CD Application.
+      placeholder: "Example: 4.0.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What went wrong?
+      description: Describe what you saw. Copy the error message of Helm, Argo CD, or the operator here.
+      placeholder: "Example: helm template fails with 'sso.issuerUri must be set'."
+    validations:
+      required: true
+
+  - type: textarea
+    id: values
+    attributes:
+      label: Values to reproduce it
+      description: The smallest values file that shows the problem, without secret values.
+      render: yaml
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+      placeholder: "Example: I expected the Secret <fullname>-sso with application-sso.yaml."
+    validations:
+      required: false
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (optional)
+      description: Helm, Kubernetes, Argo CD, and operator versions, if you know them.
+      placeholder: "Example: Helm 3.16, Kubernetes 1.33, External Secrets 0.19.2"
+    validations:
+      required: false

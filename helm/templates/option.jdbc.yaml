@@ -1,0 +1,42 @@
+{{- if include "microservice.jdbc.enabled" . }}
+{{- $name := include "microservice.jdbc.fullname" . }}
+{{- $secret := include "microservice.postgres.secretName" . }}
+---
+# Secret <fullname>-jdbc: application-jdbc.yaml with the connection and the credentials that CloudNativePG generates
+# into the Secret <cluster>-app, mounted by the application in /etc/spring. The Configuration Watcher restarts the
+# application when it changes.
+# noinspection KubernetesUnknownResourcesInspection
+kind: ExternalSecret
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: external-secrets.io/v1
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.secrets.defaultRefreshInterval | default "30m" | quote }}
+  secretStoreRef:
+    kind: SecretStore
+    name: {{ include "microservice.secretReader.name" . }}
+  target:
+    name: {{ $name }}
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      metadata:
+        labels:
+          {{- include "microservice.labels" . | nindent 10 }}
+          spring.cloud.kubernetes.secret: "true"
+        annotations:
+          spring.cloud.kubernetes.secret.apps: {{ include "microservice.fullname" . }}
+      data:
+        application-jdbc.yaml: |
+          {{- include "microservice.jdbc.applicationConfig" . | nindent 10 }}
+  data:
+    {{- range list "host" "port" "dbname" "username" "password" }}
+    - secretKey: {{ . }}
+      remoteRef:
+        key: {{ $secret }}
+        property: {{ . }}
+    {{- end }}
+{{- end }}

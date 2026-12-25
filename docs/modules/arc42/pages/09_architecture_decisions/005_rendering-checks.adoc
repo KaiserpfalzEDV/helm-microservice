@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+:adr-title: Rendering Checks for Every Option
+:adr-state: Accepted
+:adr-date: 2026-12-25
+:adr-expires: ./.
+:adr-author: klenkes74
+:adr-body: klenkes74
+:adr-seq: 005
+:adr-short: ADR-{adr-seq}
+= {adr-short} -- {adr-title}
+include::partial$config.adoc[]
+
+[cols="<.<8h,<.<12a", frame="topbot", grid="rows"]
+|===
+| ADR | {adr-short}
+| Title | {adr-title}
+| State | {adr-state}
+| Author | {adr-author}
+| Decision Body | {adr-body}
+| Valid from | {adr-date}
+| Expires | {adr-expires}
+|===
+
+This ADR decides how changes of the chart are tested.
+
+== Context
+
+A Helm chart has no unit tests in the usual sense. `helm lint` finds only syntax errors and missing values. Errors
+in the rendered resources, such as a wrong key, a missing mount, or invalid YAML inside a Secret template, show up
+only when Argo CD applies the chart or when the application starts.
+
+== Decision
+
+. Each option has the rendering check `helm/tests/render-<name>.sh`. It renders the chart with `helm template` for
+  the default values, for typical values, and for each invalid value, and checks the output.
+. The checks parse the output as YAML and compare complete structures, not only single lines. Template expressions
+  of External Secrets are replaced with values that need escaping, so the check proves that the result stays valid
+  YAML.
+. Each invalid value that the templates reject with `fail` or `required` has a check that expects the rendering to
+  fail.
+. A change MUST pass all rendering checks and `helm lint helm`. The workflow of the repository runs them for every
+  push and pull request.
+. A new check SHOULD be shown to catch the error it targets, for example by breaking the template once and seeing
+  the check fail.
+
+== Consequences
+
+* Errors show up before a release, not in the cluster.
+* The checks document the expected output of each option.
+* The checks need Helm, Bash, and Python 3 with PyYAML.
+
+== Changelog
+
+The following table lists the changes of this ADR ({adr-001}).
+
+.Changes of ADR-005
+[cols="<.<1h,<.<4a", options="header", frame="topbot", grid="rows"]
+|===
+| Date | Change
+| 2026-12-25
+| Decision accepted.
+|===
+
+<<<

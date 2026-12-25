@@ -1,0 +1,21 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Architecture Constraints
+include::partial$config.adoc[]
+
+This chapter lists the constraints that the chart cannot change.
+
+.Constraints
+[cols="<.<1h,<.<3a", options="header", frame="topbot", grid="rows"]
+|===
+| Constraint | Consequence
+| Helm 3 and OCI registries | The chart is published as OCI artefact on Quay ({adr-006}).
+| Argo CD deploys every release | The chart uses sync waves and avoids values that change on every rendering, such
+  as random values in templates.
+| External Secrets Operator with Bitwarden Secrets Manager | Secrets are `ExternalSecret` resources; the values hold
+  Bitwarden UUIDs ({adr-004}).
+| Operators of the cluster | PostgreSQL needs CloudNativePG, Redis the redis-operator, and messaging the RabbitMQ
+  Messaging Topology Operator.
+| No forks of upstream charts | The chart uses the CloudNativePG chart `cluster` as dependency without changes.
+| Spring Boot applications | Settings are Spring properties in configuration files ({adr-003}).
+|===

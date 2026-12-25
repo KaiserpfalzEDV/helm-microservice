@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Roland T. Lichti
+# SPDX-License-Identifier: Apache-2.0
+#
+# Issue chooser: only the issue forms of this folder; security problems are reported privately.
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/KaiserpfalzEDV/helm-microservice/security/policy
+    about: Found a security problem? Please report it privately, not here.

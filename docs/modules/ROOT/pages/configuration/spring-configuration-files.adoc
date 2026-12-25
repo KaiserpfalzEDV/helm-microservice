@@ -1,0 +1,103 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Spring Configuration Files
+include::partial$config.adoc[]
+:description: How the chart mounts Spring configuration files and activates Spring profiles.
+
+The chart mounts every Spring configuration file as a file in the directory `/etc/spring`.
+This page lists the files, their profiles, and their sources.
+It also describes the profile `k8s` and the secret reader.
+See {spring-config} for the Spring mechanism behind it.
+
+== Mounted Files
+
+One projected volume `spring-config` collects the files from their ConfigMap and Secrets.
+The chart mounts the volume without `subPath`, so updates of the sources reach the pod.
+The Deployment sets `SPRING_CONFIG_ADDITIONAL_LOCATION` to `file:/etc/spring/`.
+It lists the profiles in one `SPRING_PROFILES_INCLUDE`.
+
+[cols="2,1,3",options="header"]
+|===
+| File in `/etc/spring` | Profile | Source
+
+| `application.<applicationConfig.type>`
+| ./.
+| `ConfigMap` `<fullname>-application-config` (`applicationConfig`)
+
+| `application-k8s.yaml`
+| `k8s`
+| `ConfigMap` `<fullname>-k8s` (always)
+
+| `application-jdbc.yaml`
+| `jdbc`
+| `Secret` `<fullname>-jdbc` (`postgres.enabled` and `postgres.injectEnvironment`)
+
+| `application-redis.yaml`
+| `redis`
+| `Secret` `<fullname>-redis` (`redis`)
+
+| `application-messaging.yaml`
+| `messaging`
+| `Secret` `<fullname>-messaging` (`messaging`)
+
+| `application-smtp.yaml`
+| `smtp`
+| `Secret` `<fullname>-smtp` (`smtp`)
+
+| `application-sso.yaml`
+| `sso`
+| `Secret` `<fullname>-sso` (`sso`)
+
+| `application-encryption.yaml`
+| `encryption`
+| `Secret` `<fullname>-encryption` (`encryption`)
+
+| `application-discord-auth.yaml`
+| `discord-auth`
+| `Secret` `<fullname>-discord-auth` (`discord.auth`)
+
+| `application-discord-bot.yaml`
+| `discord-bot`
+| `Secret` `<fullname>-discord-bot` (`discord.bot`)
+|===
+
+Additional locations add to the default locations.
+Spring still reads the `application.yaml` in the application jar, and the mounted files override it.
+The External Secrets Operator creates the Secrets and labels them for the {gloss_configuration-watcher}.
+The Configuration Watcher restarts the application after a change.
+
+== Profile k8s
+
+The profile `k8s` is always active and comes first, so that the other profiles override it.
+The file `application-k8s.yaml` holds the settings that every microservice needs in Kubernetes:
+
+* `server.shutdown: graceful`.
+* `server.request.header.forwarded.strategy: framework`, because the ingress sets `X-Forwarded-*`.
+* `management.server.port` from `metrics.port`, only with `metrics.enabled`.
+* `management.endpoint.shutdown.access`: `unrestricted` with `serviceAccount.configurationWatcher.enabled`,
+  otherwise `none`.
+* `management.endpoints.web.exposure.include`: `health`, `info`, `metrics`, `prometheus`, and `shutdown`.
+
+The Configuration Watcher ignores ConfigMaps.
+The pod annotation `checksum/spring-k8s` therefore rolls out the Deployment when the file changes.
+
+Keep application-specific settings, such as further config tree imports, in the own `application-k8s.yaml` of the
+application.
+The mounted file overrides only the keys that it sets.
+
+[#secret-reader]
+== Secret Reader
+
+The profiles `jdbc` and `messaging` take their credentials from Secrets that operators generate in the namespace of the
+release:
+
+* {cnpg} writes `<cluster>-app` (`postgres.secret.name`).
+* The {rabbitmq-topology-operator} writes `<user>-user-credentials`.
+
+The {gloss_eso} reads these Secrets through the `SecretStore` `<fullname>-secret-reader`, which uses the Kubernetes
+provider.
+The store signs in as the `ServiceAccount` `<fullname>-secret-reader`.
+Its `Role` may only `get` exactly these Secrets.
+It also allows `selfsubjectrulesreviews`, which the External Secrets Operator needs to validate the store.
+
+The chart creates the secret reader only when one of the two profiles is enabled.

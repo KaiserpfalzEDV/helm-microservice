@@ -1,0 +1,18 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Risks and Technical Debts
+include::partial$config.adoc[]
+
+This chapter lists known risks.
+
+.Risks
+[cols="<.<1h,<.<3a", options="header", frame="topbot", grid="rows"]
+|===
+| Risk | Mitigation
+| The shared `ClusterSecretStore` has no `spec.conditions` and serves every namespace. | Keep its machine account
+  read-only ({adr-004}); restrict it to namespaces later.
+| A key of the field encryption is changed or deleted in Bitwarden. | Values carry the key id; the documentation
+  forbids changing keys. Rotate by adding a key.
+| Upstream operators change their resources. | Pin the CloudNativePG chart version; the rendering checks show
+  changes of the output.
+|===

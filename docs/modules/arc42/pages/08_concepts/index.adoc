@@ -1,0 +1,11 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Concepts
+include::partial$config.adoc[]
+
+The concepts describe binding solution approaches that apply across options. Deviations need the confirmation of the
+project owner (`docs/CLAUDE.md`, section 3).
+
+* xref:08_concepts/testing.adoc[] -- rendering checks and `helm lint`.
+* xref:08_concepts/release-workflow.adoc[] -- from the commit to the OCI chart on Quay.
+* xref:08_concepts/technical-writing.adoc[] -- writing rules of the documentation.

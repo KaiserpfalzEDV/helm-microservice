@@ -1,0 +1,9 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+[NOTE]
+====
+The Helm chart `microservice` deploys a Spring Boot microservice on Kubernetes. It adds the services that the
+application needs as options: a PostgreSQL cluster of CloudNativePG, a Redis session store, RabbitMQ messaging, mail,
+single sign-on, the keys of the field encryption, Discord, data images, and the Argo CD Image Updater. Every
+option ships its settings as a Spring configuration file in `/etc/spring`.
+====

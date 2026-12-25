@@ -1,0 +1,21 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= System Scope and Context
+include::partial$config.adoc[]
+
+This chapter shows the systems that the chart works with.
+
+.Context
+[cols="<.<1h,<.<3a", options="header", frame="topbot", grid="rows"]
+|===
+| Neighbour | Relation
+| Argo CD | Renders and applies the chart from the OCI registry; the Image Updater writes new image tags back.
+| Bitwarden Secrets Manager | Holds the credentials; External Secrets reads them through the `bitwarden-sdk-server`.
+| External Secrets Operator | Turns the `ExternalSecret` resources of the chart into Secrets.
+| CloudNativePG | Runs the PostgreSQL cluster of the option `postgres` and generates its user.
+| redis-operator | Runs the Redis of the option `redis`.
+| RabbitMQ Messaging Topology Operator | Creates the user and the permissions on the shared broker.
+| Spring Cloud Kubernetes Configuration Watcher | Restarts the application after a change of its Secrets.
+| Prometheus | Scrapes the metrics and evaluates the alerts of the chart.
+| Identity providers | Keycloak (OpenID Connect) and Discord sign the users in.
+|===

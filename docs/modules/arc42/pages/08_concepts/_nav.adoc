@@ -1,0 +1,6 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+*** xref:08_concepts/index.adoc[]
+**** xref:08_concepts/testing.adoc[]
+**** xref:08_concepts/release-workflow.adoc[]
+**** xref:08_concepts/technical-writing.adoc[]

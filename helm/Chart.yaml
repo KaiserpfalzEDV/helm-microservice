@@ -1,0 +1,110 @@
+---
+apiVersion: v2
+name: microservice
+icon: https://cdn.simpleicons.org/spring/6DB33F
+type: application
+version: 4.0.0-alpha.8
+home: https://github.com/KaiserpfalzEDV/helm-microservice
+sources:
+  - https://github.com/KaiserpfalzEDV/helm-microservice
+annotations:
+  licenses: Apache-2.0
+
+description: |
+  A spring-boot microservice with a postgresql database backend managed by
+  Cloud Native Postgres Operator and external secrets managed by External
+  Secrets Operator.
+
+
+  CHANGELOG
+  =========
+
+  Version 4.0.0
+  -------------
+  BREAKING CHANGES
+  * SSO (sso.enabled) ships application-sso.yaml in the ExternalSecret "<fullname>-sso" (profile "sso") instead
+    of the Secret "<fullname>-sso-config" with SSO_* environment variables; sso.secretKey is gone, and
+    sso.clientId and sso.clientSecret are Bitwarden UUIDs.
+  * The RabbitMQ user and permission of the application move into the chart; remove a centrally
+    created User/Permission of the same name before upgrading.
+  * The NetworkPolicy "<fullname>-postgres" (cnpg.networkPolicy.enabled, default true) admits
+    PostgreSQL only for the application, the db-update job, the CloudNativePG operator, the
+    cluster's own pods, and cnpg.networkPolicy.extraClients; the metrics port only for Prometheus.
+
+  FEATURES
+  * SSO (sso.enabled): application-sso.yaml with the client registration and provider "sso"
+    (sso.issuerUri, sso.clientAuthenticationMethod with default client_secret_post, sso.authorizationGrantType,
+    sso.redirectUri, sso.scopes, sso.userNameAttribute), the JWT resource server with the client id as
+    audience, and kp.sso.roles-claim / kp.sso.groups-claim / kp.sso.role-group-parent (sso.rolesAttribute,
+    sso.groupsAttribute, sso.roleGroupParent). sso.jwtIDP (sso or discord) decides whether
+    application-sso.yaml or application-discord-auth.yaml writes the resource server.
+  * Field encryption (encryption.enabled): application-encryption.yaml (profile "encryption") with
+    torg.encryption.current-key and torg.encryption.keys.<id>; every key from Bitwarden (vaultKey).
+  * One template helper file _<name>.tpl per option.<name>.yaml.
+  * Argo CD Image Updater (imageUpdater.enabled): an ImageUpdater resource in the namespace of the Argo CD
+    Applications (imageUpdater.namespace, default argocd) that follows new tags of image.repository and writes
+    image.repository and image.tag back, by default through Git into imageUpdater.writeBack.valuesFile of
+    imageUpdater.writeBack.repository. Default strategy newest-build with only the tags that end with a commit
+    hash; Application name defaults to the release name. Needs the updater and its CRD in the cluster.
+  * Init containers (initContainers): complete container specs, rendered as template and copied into the
+    Deployment in the given order. They can mount "tmp" and the volumes of dataImages and mounts by name.
+  * Data images (dataImages): OCI images mounted read-only as Kubernetes image volumes (Kubernetes 1.36 or
+    newer), by tag or digest, optionally a subPath. Each image goes into the application pod (deployment,
+    default true), into the db-update job (dbUpdate, default false), or both, e.g. the schema image at
+    /schema for the job and the data image at /data for both.
+  * db-update job: dbUpdate.command and dbUpdate.args replace the entrypoint of the image, e.g. to put the
+    data images on the classpath of the db-updater.
+  * Optional RabbitMQ messaging (messaging.enabled): User, Permission, Exchanges, Queues and Bindings
+    as Messaging Topology Operator resources for the shared broker, the generated credentials
+    "<user>-user-credentials" and application-messaging.yaml in the ConfigMap "<fullname>-messaging",
+    activated in the application with the Spring profile "messaging" (combinable with "redis").
+  * The Redis session store (redis.enabled) gets the NetworkPolicy "<fullname>-redis": only the
+    application pods of the release reach Redis, on TCP port 6379, and the Redis pod has no egress.
+  * Redis metrics (redis.exporter.enabled, default true): redis_exporter sidecar on port 9121 with
+    its own ACL user and generated password, the /scrape endpoint disabled, a PodMonitor with
+    monitor.enabled, and access for the Prometheus pods (monitor.scraperPodLabels) of
+    monitor.namespace to port 9121 only.
+  * Redis restarts by itself after new passwords or a new redis-additional.conf (checksum
+    annotations, which the operator copies into the pod template). With storage, an init
+    container waits until the Secret carries the checksum the pod was rendered for. Argo CD
+    applies the Secret sources and the Redis configuration in sync wave -1. Upgrading an existing
+    Redis renews its passwords.
+  * Redis maxmemory (redis.maxMemory, default 150mb) and maxmemory-policy (redis.maxMemoryPolicy,
+    default noeviction) in the ConfigMap "<fullname>-redis-config".
+  * Redis alerts in the PrometheusRule "<fullname>-redis" (exporter and monitor.enabled): memory
+    above 80 % (warning) and 90 % (critical) of maxmemory; Redis client connections that differ from
+    the pods (warning, more than two pods) or belong to one pod only (critical, more than three
+    pods). The pods come from the HorizontalPodAutoscaler with autoscaling.enabled, otherwise from
+    replicaCount.
+  * PostgreSQL monitoring (postgres.cluster.monitoring.enabled): the subchart's PodMonitor and the
+    PrometheusRule "<fullname>-postgres" with the CloudNativePG default alerts (without both HA
+    alerts for a single instance) and this chart's alerts: connections against the pods and
+    max_connections, long transactions, deadlocks, transaction id wraparound, and with
+    postgres.backups.enabled backups and WAL archiving.
+
+  Version 3.1.0
+  -------------
+  FEATURES
+  * Optional one-time database update job (dbUpdate): runs a db-updater image with the
+    application's Liquibase changelogs as Argo CD PreSync / Helm pre-install,pre-upgrade hook.
+  * Optional single-node Redis session store (redis.enabled): Redis "<fullname>-redis"
+    (redis-operator), generated ACL password in the Secret "<fullname>-redis" (watched by the
+    Configuration Watcher) and application-redis.yaml in the ConfigMap "<fullname>-redis",
+    activated in the application with the Spring profile "redis".
+
+  Version 3.0.0
+  -------------
+  FEATURES
+  * Added support for external secret operator.
+  * Added support for postgres cloud native operator.
+  * Added support service monitors with prometheus operator.
+  
+  BREAKING CHANGES
+  * Remove support for rabbitmq and bitnami postgresql helm charts.
+
+dependencies:
+- name: cluster
+  alias: postgres
+  condition: postgres.enabled
+  version: 0.9.0
+  repository: https://cloudnative-pg.io/charts/

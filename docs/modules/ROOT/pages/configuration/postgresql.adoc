@@ -1,0 +1,197 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= PostgreSQL
+include::partial$config.adoc[]
+:description: PostgreSQL cluster of the microservice: bootstrap, profile, read-only pool, network, monitoring.
+
+The chart can create a PostgreSQL cluster for the microservice with {gloss_cnpg}.
+This page describes the cluster, the Spring profile `jdbc`, the network access, and the monitoring.
+
+== Enabling the Cluster
+
+Set `postgres.enabled: true`.
+Set `postgres.fullnameOverride` to the full name of the microservice followed by `-db` for each release.
+The upstream chart does not evaluate Helm templates in `fullnameOverride`.
+
+The default cluster has one instance and initialises an `app` database owned by `root`.
+CloudNativePG generates the password in the Secret `<cluster>-app`.
+The initialisation SQL grants `root` superuser privileges.
+The microservice uses this account, too.
+
+Changing the bootstrap owner requires an update of the initialisation SQL.
+Bootstrap settings apply only when the cluster is first created.
+
+== Profile jdbc
+
+With `postgres.injectEnvironment: true` (default), the application gets the profile `jdbc`.
+The {gloss_eso} builds the Secret `<fullname>-jdbc` with the file `application-jdbc.yaml` from `<cluster>-app`.
+It reads the keys `host`, `port`, `dbname`, `username`, and `password`.
+It refreshes the Secret every `secrets.defaultRefreshInterval`.
+
+The file sets these properties:
+
+* `spring.datasource.url`, as `jdbc:postgresql://<host>:<port>/<dbname>`.
+* `spring.datasource.username`.
+* `spring.datasource.password`.
+
+The chart mounts the file in `/etc/spring`.
+See xref:configuration/spring-configuration-files.adoc[] and
+xref:configuration/spring-configuration-files.adoc#secret-reader[].
+
+The {gloss_db-update-job} still reads `<cluster>-app` directly.
+It runs as a hook before the `ExternalSecret` may exist.
+
+== Read-Only Pool
+
+`postgres.lazyConnections` prepares a read-only data source.
+The default `""` switches it off.
+With `"-r"` or `"-ro"`, `application-jdbc.yaml` also sets these properties:
+
+* `spring.datasource.connection-fetch: lazy`.
+* `readonly.datasource` with `enabled: true`, the `target`, and the `url` of the CloudNativePG service `<cluster>-r` or
+  `<cluster>-ro`.
+
+[cols="1,2,1,3",options="header"]
+|===
+| `postgres.lazyConnections` | Service | `target` | Reads without a replica
+
+| `""`
+| ./.
+| ./.
+| no read-only pool, all transactions on the primary
+
+| `"-r"`
+| `<cluster>-r` (every instance)
+| `any`
+| served by the primary
+
+| `"-ro"`
+| `<cluster>-ro` (replicas only)
+| `replica`
+| fail
+|===
+
+Other values stop the rendering.
+
+[#network-access]
+== Network Access
+
+The `NetworkPolicy` `<fullname>-postgres` restricts the pods of the cluster.
+It is on by default (`cnpg.networkPolicy.enabled`, default `true`).
+
+[cols="1,3",options="header"]
+|===
+| Port | Admitted
+
+| `5432` (PostgreSQL)
+| the application pods of the release, the db-update job (with `dbUpdate.enabled`), `cnpg.networkPolicy.extraClients`,
+  the CloudNativePG operator, and the own pods of the cluster (replication)
+
+| `8000` (instance manager status)
+| the operator (`cnpg.operator.namespace`, `cnpg.operator.podLabels`) and the own pods of the cluster
+
+| `9187` (metrics, with monitoring)
+| the Prometheus pods (`monitor.scraperPodLabels` in `monitor.namespace`)
+|===
+
+The probes of the kubelet come from the node.
+The container network interface (CNI) admits them without a rule (Cilium: `allow-localhost`).
+
+Egress stays open.
+The instance manager talks to the Kubernetes API and, with backups, to the object store.
+
+Every other client of the database needs an entry in `cnpg.networkPolicy.extraClients`.
+
+== Monitoring and Alerts
+
+`postgres.cluster.monitoring.enabled: true` makes the cluster subchart create the `PodMonitor`
+`<cluster>-cluster-podmonitor`.
+With `monitor.enabled`, this chart adds the `PrometheusRule` `<fullname>-postgres` with two groups:
+
+* The CloudNativePG default alerts.
+  They are copies of the rules of the subchart (`files/cnpg-prometheus-rules`, Apache License 2.0), because a chart
+  cannot compute the values of its subchart.
+  `CNPGClusterHACritical` and `CNPGClusterHAWarning` are left out only for a single instance, where they always fire.
+  `postgres.cluster.monitoring.prometheusRule.excludeRules` leaves out more.
+  The `PrometheusRule` of the subchart itself must stay disabled.
+* The alerts of this chart.
+  Each alert must hold for five minutes, unless the table states otherwise.
+
+The alerts count pods and connections as follows:
+
+* The pods are the current replicas of the `HorizontalPodAutoscaler` with `autoscaling.enabled`, otherwise
+  `replicaCount`.
+  Without autoscaling, the connection alerts exist only above two or three replicas.
+* The connections are those of the bootstrap owner to the bootstrap database (`postgres.cluster.initdb`).
+  Without any bootstrap owner, they count as `0`.
+
+[cols="2,1,4",options="header"]
+|===
+| Alert | Severity | Condition
+
+| `PostgresConnectionsBelowPods`
+| warning
+| more than two pods, connections below pods times `cnpg.alerts.minConnectionsPerPod` (pool minimum, default `1`)
+
+| `PostgresSingleClientConnection`
+| critical
+| more than three pods, connections at most `minConnectionsPerPod`
+
+| `PostgresConnectionCapacity`
+| warning
+| maximum pods (maximum of the HPA or `replicaCount`) times `cnpg.alerts.maxConnectionsPerPod` (pool size, default
+  `10`) reaches 90 % of `max_connections`
+
+| `PostgresLongTransaction`
+| warning
+| a transaction open longer than `cnpg.alerts.longTransactionSeconds` (default `300`)
+
+| `PostgresDeadlocks`
+| warning
+| deadlocks in the bootstrap database in the last 15 minutes
+
+| `PostgresXidAgeHigh`
+| warning
+| transaction id age above `cnpg.alerts.xidAgeWarning` (one billion)
+
+| `PostgresXidWraparound`
+| critical
+| transaction id age above `cnpg.alerts.xidAgeCritical` (1.5 billion)
+
+| `PostgresBackupFailed`
+| warning
+| with backups: the newest backup attempt failed
+
+| `PostgresBackupTooOld`
+| warning
+| with backups: the newest successful backup is older than `cnpg.alerts.backupMaxAgeHours` (default `26`)
+
+| `PostgresBackupTooOldCritical`
+| critical
+| with backups: the newest successful backup is older than twice that age
+
+| `PostgresNoBackup`
+| warning
+| with backups: no successful backup for `backupMaxAgeHours`
+
+| `PostgresWalArchivingFailing`
+| critical
+| with backups: the newest WAL archiving attempt failed, for 10 minutes
+|===
+
+The backup alerts exist only with `postgres.backups.enabled`.
+They read the metrics of the backup method:
+
+* `barman_cloud_cloudnative_pg_io_*` for `postgres.backups.method: plugin` (Barman Cloud plugin).
+* `cnpg_collector_*` for every other method.
+
+Both methods read WAL archiving from `pg_stat_archiver`.
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-postgres.sh
+----

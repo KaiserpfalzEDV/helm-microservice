@@ -1,0 +1,9 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Microservice Helm Chart Architecture
+include::partial$config.adoc[]
+
+include::partial$abstract.adoc[]
+
+This module documents the architecture of the chart according to arc42 {arc42}. The user documentation describes
+the values of each option.

@@ -1,0 +1,14 @@
+{{- if .Values.sso.enabled }}
+{{- $sso := .Values.sso }}
+{{- $_ := include "microservice.sso.jwtIDP" . }}
+---
+# Secret <fullname>-sso: application-sso.yaml with the complete OpenID Connect configuration of Spring Security
+# (client registration and provider "sso", JWT resource server) and the claims kp.sso.*. The deployment mounts it in
+# /etc/spring, adds the directory to SPRING_CONFIG_ADDITIONAL_LOCATION, and includes the profile "sso". Client id and
+# secret come from Bitwarden (sso.clientId and sso.clientSecret are the UUIDs of the Bitwarden secrets); everything
+# else comes from the values.
+{{- include "microservice.bitwardenProfileSecret" (dict "root" . "profile" "sso" "refreshInterval" $sso.refreshInterval
+  "config" (include "microservice.sso.applicationConfig" .)
+  "keys" (list (list "clientId" $sso.clientId "sso.clientId")
+               (list "clientSecret" $sso.clientSecret "sso.clientSecret"))) }}
+{{- end }}

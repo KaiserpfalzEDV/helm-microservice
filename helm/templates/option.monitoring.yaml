@@ -1,0 +1,112 @@
+{{- if .Values.monitor.enabled }}
+---
+kind: NetworkPolicy
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: {{ include "microservice.fullname" . }}-monitor
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "microservice.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: {{ .Values.component | default "microservice" }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.monitor.namespace | default "monitoring" }}
+      ports:
+        - protocol: TCP
+          {{- if .Values.metrics.enabled }}
+          port: {{ .Values.metrics.port }}
+          {{- else }}
+          port: {{ .Values.service.port }}
+          {{- end }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: ServiceMonitor
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: monitoring.coreos.com/v1
+metadata:
+  name: {{ include "microservice.fullname" . }}-monitor
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  selector:
+    matchLabels:
+      {{- include "microservice.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: {{ .Values.component | default "microservice" }}
+  endpoints:
+    - port: metrics
+      path: /actuator/prometheus
+      interval: 30s
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: PrometheusRule
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: monitoring.coreos.com/v1
+metadata:
+  name: {{ include "microservice.fullname" . }}-alerts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: {{ include "microservice.fullname" . }}-availability
+      rules:
+        - alert: MicroserviceDown
+          expr: |
+            up{job="{{ include "microservice.fullname" . }}", namespace="{{ .Release.Namespace }}"} == 0
+            or absent(up{job="{{ include "microservice.fullname" . }}", namespace="{{ .Release.Namespace }}"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ include "microservice.fullname" . }} ist nicht erreichbar"
+            description: "Prometheus kann die Anwendung seit mindestens 2 Minuten nicht scrapen oder findet keinen Scrape-Target."
+    {{- with .Values.monitor.rules}}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- if .Values.monitor.email }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: AlertmanagerConfig
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: monitoring.coreos.com/v1alpha1
+metadata:
+  name: {{ include "microservice.fullname" . }}-email
+  namespace: {{ .Release.Namespace }}
+  labels:
+    alertmanager-config: application
+spec:
+  route:
+    receiver: email
+    groupBy:
+      - namespace
+      - alertname
+      - job
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+    matchers:
+      - name: alertname
+        value: MicroserviceDown
+        matchType: "="
+      - name: job
+        value: {{ include "microservice.fullname" . | quote }}
+        matchType: "="
+  receivers:
+    - name: email
+      emailConfigs:
+        - to: {{ .Values.monitor.email | quote }}
+          sendResolved: true
+{{- end }}
+{{- end }}

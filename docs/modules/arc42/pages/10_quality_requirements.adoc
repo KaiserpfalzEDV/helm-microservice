@@ -1,0 +1,17 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Quality Requirements
+include::partial$config.adoc[]
+
+This chapter makes the quality goals of chapter xref:01_introduction_and_goals.adoc[] checkable.
+
+.Quality scenarios
+[cols="<.<1h,<.<3a", options="header", frame="topbot", grid="rows"]
+|===
+| Scenario | Expected result
+| A value of an option is invalid. | `helm template` fails with a message that names the value.
+| A secret value contains quotation marks or colons. | The Spring configuration file stays valid YAML.
+| An option is off. | The chart renders no resource of the option and no profile.
+| A change moves definitions between template files. | The rendered output stays the same.
+| A namespace is compromised. | It cannot change secrets in Bitwarden, because the chart needs read access only.
+|===

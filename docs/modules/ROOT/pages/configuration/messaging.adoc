@@ -1,0 +1,78 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= RabbitMQ Messaging
+include::partial$config.adoc[]
+:description: RabbitMQ user, permissions, exchanges, queues, and bindings of the microservice.
+
+The chart can connect the microservice to the shared RabbitMQ broker (`rabbitmq` in the namespace `messaging`).
+The chart only creates resources of the {rabbitmq-topology-operator} (`rabbitmq.com/v1beta1`) in the application
+namespace.
+This page lists the resources and the prerequisites.
+
+== Resources
+
+Set `messaging.enabled: true`.
+The chart creates these resources:
+
+* The `User` `<messaging.user.name>` (default `<fullname>`).
+  The operator generates its credentials into the Secret `<user>-user-credentials` (keys `username` and `password`).
+* The `Permission` with `configure: "^$"`.
+  `write` and `read` are restricted to `^<messaging.prefix>\..*`.
+  The default prefix is `<fullname>`, regex-escaped.
+  Override the permissions with `messaging.permissions.write` and `messaging.permissions.read`.
+  The application declares nothing.
+* An `Exchange`, a `Queue`, and a `Binding` for every entry of `messaging.exchanges`, `messaging.queues`, and
+  `messaging.bindings`.
+* The `Secret` `<fullname>-messaging`, which an `ExternalSecret` generates from the Secret of the operator.
+  It holds `application-messaging.yaml` with host, port, virtual host, `dynamic: false`, user name, and password.
+  The chart labels it for the {gloss_configuration-watcher}.
+  The Secret is refreshed every `messaging.refreshInterval` (default `secrets.defaultRefreshInterval`).
+
+The {gloss_eso} reads `<user>-user-credentials` through the secret reader.
+See xref:configuration/spring-configuration-files.adoc#secret-reader[].
+
+== Names
+
+The names of the topology resources follow these rules:
+
+* Exchanges and queues are named `<fullname>-<name>`, with dots replaced by dashes.
+* Bindings are named `<fullname>-<source>-<destination>-<index>`.
+* All names are lowercase and have at most 63 characters.
+
+The queue `type` (`quorum`, `classic`, or `stream`) and the `arguments` are passed through.
+Most queue properties cannot be changed after creation.
+
+The topology resources carry no chart or application version labels.
+
+== Application Configuration
+
+The application container gets the profile `messaging` (`SPRING_PROFILES_INCLUDE`) and `application-messaging.yaml` in
+`/etc/spring` (`SPRING_CONFIG_ADDITIONAL_LOCATION`).
+See xref:configuration/spring-configuration-files.adoc[].
+The application never mounts the Secret of the operator.
+
+The operator owns its Secret `<user>-user-credentials`, and this Secret carries no Configuration Watcher label.
+After a credentials rotation, restart the application by hand.
+
+== Central Prerequisites
+
+The chart does not create these prerequisites:
+
+* The virtual host (`messaging.vhost`).
+  The value is required, and the rendering fails when it is empty.
+* The onboarding of the namespace in the annotation `rabbitmq.com/topology-allowed-namespaces` of the broker.
+
+== Breaking Change in 4.0.0
+
+The RabbitMQ user and permission of the application move into the chart.
+Remove a centrally created `User` and `Permission` of the same name before you upgrade.
+See xref:upgrading.adoc[].
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-messaging.sh
+----

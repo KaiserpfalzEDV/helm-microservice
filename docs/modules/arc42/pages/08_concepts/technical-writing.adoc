@@ -1,0 +1,264 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Technical Writing
+include::partial$config.adoc[]
+
+This concept sets the writing rules for the English technical documentation of {system}. The goal is text that is
+clear, unambiguous, and short. {adr-001} makes the rules binding and defines the texts that they apply to.
+
+== Basis and Markers
+
+The rules adapt the Technical Documentation Style Guide KSC-DF-107, Revision F, of the NASA John F. Kennedy Space
+Center {ksc-df-107}. The guide is approved for public release, and its distribution is unlimited. This page states
+its writing rules in short form. It does not copy the text, tables, or examples of the guide.
+
+The page uses these markers:
+
+* A section number in square brackets, such as [3.2], names the section of KSC-DF-107 that a rule comes from.
+* The marker [project] names a rule that this project adds or changes. The rule does not come from KSC-DF-107.
+* "Avoid" and "Write" show a weak and a better text from this project.
+
+The layout rules of KSC-DF-107 do not apply: fonts, margins, covers, signature pages, editions, and postal
+abbreviations (sections 4 to 6 and Appendix C, except 5.8, 5.9, and 5.11.f). Antora renders the layout.
+
+== Words
+
+. Choose short, common words. Write a point the way you would explain it to a colleague who knows less about the
+  topic. [3.1]
+. Write for readers who have little time and read each sentence once. [3.1]
+. Replace the words in the left column of the following table. [3.1, Appendix A]
++
+.Word Replacements
+[cols="1,1", options="header"]
+|===
+| Avoid | Write
+
+| utilise, facilitate | use, help, allow
+| prior to, subsequent to | before, after
+| as, due to (to give a reason) | because, because of
+| and/or | or; "A, B, or both"
+| impact | effect, change; for a known effect: delays, breaks, increases
+| issue (for a problem) | problem, defect, bug; "GitHub issue" stays a name [project]
+| per (except for rates) | according to, as specified in; "requests per second" stays
+| including but not limited to | including
+| changeset(s) | changesets, one or more changesets
+| reference (as a verb) | see, refer to, link to
+| interface with (people or tools) | work with, call, use; keep "interface" for code contracts
+| during the migration process | during the migration
+| about, around (for estimates) | approximately; never with exact values
+| e.g., i.e. | for example, such as; that is [project]
+| two times more than | twice as many as
+| either (meaning both) | both
+| ensure, guarantee, prevent, optimise (without proof) | the actual effect: checks, removes, reduces
+|===
++
+Avoid: "In order to facilitate the migration process, the expand changeset should be utilised prior to the
+deployment." +
+Write: "Apply the expand changeset before the deployment."
+. Do not claim more than a mechanism does. Write what it actually does. [Appendix A]
++
+Avoid: "The OWASP HTML Sanitizer ensures that no XSS is possible." +
+Write: "The OWASP HTML Sanitizer removes all HTML elements and attributes that its policy does not allow."
+. Write "that" without commas for a clause that identifies the noun. Write ", which" with commas for extra
+  information. [Appendix A]
++
+Write: "The changeset that adds the column runs first." +
+Write: "The changeset `2026-12-15-001-migrate`, which copies the changelog, runs first."
+. Hyphenate a compound adjective before its noun: "read-only repository", "zero-downtime migration". Do not
+  hyphenate after an adverb that ends in -ly: "newly added changeset". Write the noun as one word and the verb as
+  two words: a rollback, to roll back; a setup, to set up; a login, to log in. [3.9]
+
+== Terms and Abbreviations
+
+. Use one term for one thing in a text. Do not switch between "value", "setting", and "parameter" for the same
+  Helm value. [3.2]
+. Give a term one meaning in a text. If "key" means a key of the field encryption, do not use it for a YAML key. [project]
+. Spell values, templates, resources, properties, and files exactly as the code shows them: `sso.issuerUri`,
+  `microservice.sso.applicationConfig`, `ExternalSecret`, `kp.sso.roles-claim`, `option.sso.yaml`. [3.2]
+. Format names from code, configuration, and the command line in monospace. [project]
+. Do not start a sentence with a name that begins with a lowercase letter. Write "The `db-updater` applies", not
+  "`db-updater` applies". [3.5.7; project]
+. Abbreviate only a term that occurs often or is long. [3.5.2]
+. At the first use of an abbreviation in running text, write the term and then the abbreviation in parentheses:
+  "self-contained system (SCS)". Do not introduce an abbreviation in a heading. [3.5.2]
+. Use well-known abbreviations without explanation: API, HTTP, JSON, SQL, URL, UUID. [3.5.3]
+. Give an abbreviation one meaning. Do not use an established abbreviation, such as ADR or DTO, for a new
+  term. [3.5.2]
+. Form the plural of an abbreviation with "s" and no apostrophe: ADRs, DTOs. Choose "a" or "an" by the sound: an
+  ADR, an HTTP request, a UUID. [3.5.4, 3.5.6]
+. Do not capitalise a term because its abbreviation is in capitals: "data transfer object (DTO)". [3.12.1]
+. Write product names as their makers do: PostgreSQL, RabbitMQ, Spring Boot, DriveThruRPG. Do not add trademark
+  symbols. Name a product only when the product matters; otherwise use the generic term, such as "the message
+  broker". [3.13]
+
+== Sentences
+
+. Use active voice when the actor matters. Use passive voice when the actor is unknown or does not matter. [3.3]
++
+Avoid: "The changesets are applied by the `db-updater` before the rollout." +
+Write: "The `db-updater` applies the changesets before the rollout."
+. Describe with statements. Instruct with commands. [3.3]
++
+Avoid: "The chart should then be checked with `helm lint helm`." +
+Write: "Run `helm lint helm`."
+. Write one statement in each sentence. Aim for an average of 20 words or fewer, and split sentences that are longer
+  than 30 words. [project]
+. Do not put more than three nouns in a row; use a preposition instead. Use the singular for a noun that modifies
+  another noun. [3.8]
++
+Avoid: "SSO resource server audience configuration value" +
+Write: "value that sets the audience of the resource server of the SSO"
+. Address the reader as "you" in instructions and advice. Use "we" for the project team when it is the author, as in
+  ADRs. Do not use "I". [3.7]
+. Make clear what each pronoun refers to. If "it" or "this" can mean two things, repeat the noun. Use plural nouns
+  instead of gendered pronouns: "Editors save their drafts." [3.7]
+. Use few contractions. Write rules and requirements in full. [3.6; project]
+. Write requirements with the keywords MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY in capitals, as defined by
+  BCP 14 {rfc2119} {rfc8174}. KSC-DF-107 uses "shall"; this project does not. A lowercase "must" has no normative
+  meaning: for a dependency, write "requires" or "only if". Use "will" only for a certain future event. [3.4; project]
+. Make each requirement specific enough for a reviewer to check it. [3.4]
++
+Avoid: "Changesets should be kept stable as far as possible." +
+Write: "Applied changesets MUST NOT change."
+
+== Series and Lists
+
+. Use the serial (Oxford) comma. Put a comma before "and" or "or" in a series of three or more items:
+  "CloudNativePG, Redis, and RabbitMQ". The rule also applies in British English, although the GOV.UK style guide
+  {govuk-style} omits this comma. Use semicolons between items that contain commas. [3.10; project]
+. Place modifiers so that the reader knows which items they apply to. If necessary, repeat the preposition or split
+  the sentence. [3.10.3]
++
+Avoid: "The changeset was written, reviewed, and applied in production." +
+Write: "The changeset was written and reviewed in the pull request and applied in production."
+. Write "and" in running text, not "&". [3.10]
+. Give all items of a list the same form: all sentences or all phrases, and all commands or all statements. Apply the
+  same rule to the headings of one level. [3.11]
+. Use a numbered list for steps, for a sequence, and for items that other text refers to. Use bullets for other
+  lists. Give each list level at least two items. [3.11.2]
+. Order the items by a clear logic: steps in the order of execution, explanations from general to specific, and
+  equal items in alphabetical order. [3.11.2.3]
+. Introduce a list with a complete sentence and a colon, or with the start of a sentence that the items
+  complete. [3.11.2.3]
+
+== Instructions
+
+. Write the steps as a numbered list, in the order of execution. [3.21.2]
+. Start each step with a command. [3.21.2]
+. Put one action in each step. A step can state the result in a second sentence. [project]
+. Keep explanations out of the steps. Place them before or after the list. [3.21.2]
+. Name the path first and the action second: "Open the Argo CD Application, then click **Sync**." [3.21.2]
+. Write UI labels exactly as the UI shows them, in bold. Write placeholders in angle brackets inside monospace:
+  `bash helm/tests/render-<option>.sh`. [3.21.2; project]
+. Write "click" (not "click on"), "select", "clear" (not "uncheck"), "type" for text input, and "press" for keys.
+  Write "unavailable" instead of "greyed out". Write that a window "appears", not that it "displays". [3.21.3,
+  Appendix A]
+. Mark alternatives clearly, so that nobody performs them one after the other. [3.21.2]
+
+The following example shows a procedure in both forms.
+
+Avoid: "Next you should add the new value to values.yaml and use it in the template and run the tests (don't forget
+helm lint!), and then the value will be rendered into the Secret."
+
+Write:
+
+. Add the value to `helm/values.yaml` with a comment.
+. Use the value in the named template `_<option>.tpl`.
+. Run `bash helm/tests/render-<option>.sh`.
+. Run `helm lint helm`.
+
+External Secrets writes the value into the Secret at the next refresh.
+
+== Numbers, Units, and Dates
+
+. Write counts from zero to nine in words and counts of 10 or more in numerals: "three aggregators",
+  "16 categories". If one count of a kind in a sentence is 10 or more, write all counts of that kind in
+  numerals. [3.16.1]
+. Do not repeat a number in parentheses: "three retries", not "three (3) retries". [3.16.1]
+. Write ordinal numbers from "first" to "ninth" in words and from "10th" on in numerals. [3.16.9]
+. Write values from code, configuration, and protocols as numerals in monospace: status `404`, port
+  `8080`. [project]
+. Put a space between a value and its unit, and repeat the unit in ranges and series: "512 MB", "30 s to 60 s".
+  Write a zero before the decimal point: "0.5 s". Write the per cent sign directly after the value: "80%". [3.16.2,
+  3.16.4]
+. In running text, separate thousands with a comma from five digits on: "10,000", but "9999". [3.16.1]
+. Write dates as `YYYY-MM-DD` according to ISO 8601 {iso-8601-1}, such as 2026-12-15. KSC-DF-107 uses "Month day,
+  year"; this project does not. [project]
+. Write times in Coordinated Universal Time (UTC) or with an offset. Write UTC, not GMT. [Appendix A; project]
+
+== Headings, Emphasis, and References
+
+. Use as few heading levels as the text needs. Do not create a section with only one subsection. [5.8]
+. Write headings as short noun phrases in title case, without end punctuation. Make each heading unique on its
+  page. [5.8]
++
+Avoid: "How the locale gets resolved." +
+Write: "Locale Resolution"
+. In title case, capitalise the first and the last word, nouns, verbs, pronouns, adjectives, adverbs, and
+  conjunctions or prepositions with five or more letters. Write articles and shorter conjunctions and prepositions
+  in lowercase: "Keys of the Field Encryption". Capitalise each part of a hyphenated word:
+  "Read-Only Pool". [3.12.2]
+. Write running text in sentence case. Capitalise names, such as Argo CD and External Secrets Operator, but not
+  common nouns, such as value and profile. [3.12.1]
+. Use all capitals only for requirement keywords, admonition labels, and abbreviations. [3.12; project]
+. Emphasise with bold only, and rarely. Do not use quotation marks, italics, or underlining for emphasis. [5.11]
+. Start each page with a short introduction that states its purpose and scope. [5.9]
+. Link to other pages with `xref:` and to ADRs with their attributes, such as `+{adr-002}+`. Name the exact place,
+  such as the decision item of an ADR. Do not add "of this document". [3.22.1, 3.22.2.2]
+. Do not copy text from another page, an ADR, or an external document. Link to it, and summarise it in one sentence
+  if the reader needs the point. Quote only short passages, and name the source. [3.22.2, Appendix A]
+. Cite external sources only through the attributes of the shared bibliography, such as `+{helm}+`. Check the
+  addresses when you change a page. [3.15; project]
+
+== Tables, Diagrams, and Admonitions
+
+. Introduce each table and diagram in the text before it. [3.17, 3.18]
+. Use a table only for data with two or more columns. Otherwise, use a list. [3.18]
+. Give each table and diagram a unique title as a noun phrase in title case. [3.17, 3.18]
+. Put the unit in parentheses at the end of a column heading: "Timeout (s)". [3.18]
+. Format each AsciiDoc table with `frame="topbot"` and `grid="rows"`. Align every column left and at the top
+  (`<.<`), for example `[cols="<.<1h,<.<4a", frame="topbot", grid="rows"]`. [project]
+. Use the same terms in diagrams as in the running text. [3.17]
+. Choose the admonition by the risk, as the following list describes. Place it directly after the paragraph that it
+  concerns; in a procedure, place it before the step that it concerns. Keep it short but complete. [3.20; project]
+
+`WARNING`:: Risk of a security breach, of data loss, or of a leak of proprietary data or secrets.
+`CAUTION`:: Risk of a failed build, of a failed deployment, or of damaged data that needs repair.
+`NOTE`:: Extra information that prevents a misreading or rework.
+
+If more than one admonition applies, place the warning first, the caution second, and the note last. Use `TIP` and
+`IMPORTANT` only for hints and for facts that the reader must not miss, not for risks. [3.20; project]
+
+== Source Format
+
+. Wrap AsciiDoc source lines at approximately 120 characters. [project]
+. Write British English (en-GB). Use the -ise spelling:
+  "organise", "summarise". Keep the serial (Oxford) comma, as Series and Lists requires. [project]
+. Keep the spelling of terms that come from code or configuration, such as `externalSecrets` or "behavior" in a field name. [project]
+
+== Related Standards
+
+The following table shows how other standards for clear English relate to the rules on this page.
+
+.Related Standards
+[cols="1,3", options="header"]
+|===
+| Standard | Relation
+
+| {ksc-df-107} | Partially adopted: the writing rules are the basis of this page; the layout rules are not used.
+| {rfc2119}, {rfc8174} | Adopted for requirement keywords.
+| {iso-8601-1} | Adopted for calendar dates.
+| {asd-ste100} | Only referenced. ASD-STE100 is a controlled language with its own dictionary. This page uses none of
+its rules, and the documentation does not claim compliance with it.
+| {iso-24495-1} | Only referenced. It sets general principles for plain language: relevant, findable,
+understandable, and usable text.
+| {iso-26514} | Only referenced. It describes how to design and develop information for the users of software.
+| {iec-82079-1} | Only referenced. It sets general requirements for the instructions for use of products.
+| {plain-guidelines} | Only referenced. Plain-language guidelines of the US federal government.
+| {ec-write-clearly} | Only referenced. Short plain-language guide of the European Commission.
+| {govuk-style} | Only referenced. Plain English style guide for GOV.UK content. Its omission of the serial comma
+  does not apply.
+| {ms-style} | Only referenced. KSC-DF-107 bases its rules for computer interfaces (3.21) on the Microsoft Manual of
+Style, which this guide replaces.
+| {google-style} | Only referenced. Style guide for developer documentation.
+|===

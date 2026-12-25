@@ -1,0 +1,6 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+// Attributes of the concepts, used like those of the ADRs.
+:concept-technical-writing: xref:arc42:page$08_concepts/technical-writing.adoc[&uparrow;Technical Writing]
+:concept-testing: xref:arc42:page$08_concepts/testing.adoc[&uparrow;Testing]
+:concept-release-workflow: xref:arc42:page$08_concepts/release-workflow.adoc[&uparrow;Release Workflow]

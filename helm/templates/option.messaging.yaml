@@ -1,0 +1,152 @@
+{{- if .Values.messaging.enabled }}
+{{- $vhost := required "messaging.vhost must be set when messaging.enabled is true: it is the central RabbitMQ vhost of the application" .Values.messaging.vhost }}
+{{- $user := include "microservice.messaging.username" . }}
+{{- $prefix := include "microservice.messaging.prefix" . }}
+{{- $permissions := default dict .Values.messaging.permissions }}
+{{- $write := default (printf "^%s\\..*" ($prefix | regexQuoteMeta)) $permissions.write }}
+{{- $read := default (printf "^%s\\..*" ($prefix | regexQuoteMeta)) $permissions.read }}
+---
+# The operator generates the credentials into the Secret <user>-user-credentials (keys username and password).
+# noinspection KubernetesUnknownResourcesInspection
+kind: User
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ $user }}
+  labels:
+    {{- include "microservice.messaging.labels" . | nindent 4 }}
+spec:
+  rabbitmqClusterReference:
+    {{- toYaml .Values.messaging.rabbitmqClusterReference | nindent 4 }}
+---
+# The application declares nothing (configure "^$"); it publishes and consumes below its own prefix only.
+# noinspection KubernetesUnknownResourcesInspection
+kind: Permission
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ $user }}
+  labels:
+    {{- include "microservice.messaging.labels" . | nindent 4 }}
+spec:
+  vhost: {{ $vhost | quote }}
+  userReference:
+    name: {{ $user }}
+  permissions:
+    configure: "^$"
+    write: {{ $write | quote }}
+    read: {{ $read | quote }}
+  rabbitmqClusterReference:
+    {{- toYaml .Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- range .Values.messaging.exchanges }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: Exchange
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.resourceName" (dict "root" $ "name" .name) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  name: {{ .name | quote }}
+  vhost: {{ $vhost | quote }}
+  type: {{ default "topic" .type }}
+  durable: {{ if hasKey . "durable" }}{{ .durable }}{{ else }}true{{ end }}
+  autoDelete: {{ if hasKey . "autoDelete" }}{{ .autoDelete }}{{ else }}false{{ end }}
+  {{- with .arguments }}
+  arguments:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- end }}
+{{- range .Values.messaging.queues }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: Queue
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.resourceName" (dict "root" $ "name" .name) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  name: {{ .name | quote }}
+  vhost: {{ $vhost | quote }}
+  type: {{ default "quorum" .type }}
+  durable: {{ if hasKey . "durable" }}{{ .durable }}{{ else }}true{{ end }}
+  autoDelete: {{ if hasKey . "autoDelete" }}{{ .autoDelete }}{{ else }}false{{ end }}
+  {{- with .arguments }}
+  arguments:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- end }}
+{{- range $index, $binding := .Values.messaging.bindings }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: Binding
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.bindingName" (dict "root" $ "binding" $binding "index" $index) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  vhost: {{ $vhost | quote }}
+  source: {{ $binding.source | quote }}
+  destination: {{ $binding.destination | quote }}
+  destinationType: {{ default "queue" $binding.destinationType }}
+  {{- with $binding.routingKey }}
+  routingKey: {{ . | quote }}
+  {{- end }}
+  {{- with $binding.arguments }}
+  arguments:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- end }}
+{{- $name := include "microservice.messaging.fullname" . }}
+---
+# Secret <fullname>-messaging: application-messaging.yaml with the credentials of the operator, mounted by the
+# application in /etc/spring. The Configuration Watcher restarts the application when it changes.
+# noinspection KubernetesUnknownResourcesInspection
+kind: ExternalSecret
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: external-secrets.io/v1
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "microservice.messaging.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.messaging.refreshInterval | default .Values.secrets.defaultRefreshInterval | default "30m" | quote }}
+  secretStoreRef:
+    kind: SecretStore
+    name: {{ include "microservice.secretReader.name" . }}
+  target:
+    name: {{ $name }}
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      metadata:
+        labels:
+          {{- include "microservice.messaging.labels" . | nindent 10 }}
+          spring.cloud.kubernetes.secret: "true"
+        annotations:
+          spring.cloud.kubernetes.secret.apps: {{ include "microservice.fullname" . }}
+      data:
+        application-messaging.yaml: |
+          {{- include "microservice.messaging.applicationConfig" . | nindent 10 }}
+  data:
+    - secretKey: username
+      remoteRef:
+        key: {{ printf "%s-user-credentials" $user }}
+        property: username
+    - secretKey: password
+      remoteRef:
+        key: {{ printf "%s-user-credentials" $user }}
+        property: password
+{{- end }}

@@ -1,0 +1,43 @@
+# Copyright (c) 2026 Roland T. Lichti
+# SPDX-License-Identifier: Apache-2.0
+#
+# Issue form for questions about using the chart.
+name: I have a question
+description: Ask how something works in the chart.
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about using the chart. You may write in English or German.
+        Please read the [user documentation](https://github.com/KaiserpfalzEDV/helm-microservice/tree/main/docs/modules/ROOT/pages) first.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the chart?
+      options:
+        - Deployment, Service, or Ingress
+        - PostgreSQL (CloudNativePG)
+        - Redis session store
+        - Messaging (RabbitMQ)
+        - Mail (SMTP)
+        - Single sign-on (SSO)
+        - Field encryption
+        - Discord
+        - Init containers and data images
+        - Argo CD Image Updater
+        - Monitoring and alerts
+        - Documentation
+        - I am not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      placeholder: "Example: How do I rotate the key of the field encryption?"
+    validations:
+      required: true

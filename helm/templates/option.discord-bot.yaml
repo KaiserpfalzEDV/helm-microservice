@@ -1,0 +1,12 @@
+{{- if .Values.discord.bot.enabled }}
+{{- $bot := .Values.discord.bot }}
+---
+# Secret <fullname>-discord-bot: application-discord-bot.yaml with application id, public key, and bot token, mounted by
+# the application in /etc/spring (profile "discord-bot"). discord.bot.applicationId, discord.bot.publicKey, and
+# discord.bot.token are the UUIDs of the Bitwarden secrets.
+{{ include "microservice.bitwardenProfileSecret" (dict "root" . "profile" "discord-bot"
+  "config" (include "microservice.discordBot.applicationConfig" .)
+  "keys" (list (list "applicationId" $bot.applicationId "discord.bot.applicationId")
+               (list "publicKey" $bot.publicKey "discord.bot.publicKey")
+               (list "token" $bot.token "discord.bot.token"))) }}
+{{- end }}

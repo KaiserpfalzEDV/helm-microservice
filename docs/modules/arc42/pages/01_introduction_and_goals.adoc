@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Introduction and Goals
+include::partial$config.adoc[]
+
+This chapter states what the chart is for and which goals guide its design.
+
+== Requirements Overview
+
+The chart deploys one Spring Boot microservice with everything it needs on a Kubernetes cluster that Argo CD
+manages. The services of the application are options that a release switches on in its values:
+
+.Options of the chart
+[cols="<.<1h,<.<3a", options="header", frame="topbot", grid="rows"]
+|===
+| Option | Purpose
+| `postgres` | PostgreSQL cluster of CloudNativePG, network access, alerts, read-only pool
+| `redis` | Redis session store of the redis-operator
+| `messaging` | RabbitMQ user and permissions of the Messaging Topology Operator
+| `smtp` | Spring Boot mail
+| `sso` | sign-in with OpenID Connect and the JWT resource server
+| `encryption` | keys of the field encryption
+| `discord` | sign-in with Discord and the Discord bot
+| `dataImages` | init containers and image volumes with data
+| `imageUpdater` | Argo CD Image Updater
+| `monitor` | ServiceMonitor and alerts
+|===
+
+== Quality Goals
+
+.Quality goals
+[cols="<.<1h,<.<3a", options="header", frame="topbot", grid="rows"]
+|===
+| Goal | Meaning
+| Security | Secrets come only from Bitwarden or from operators in the namespace; the chart never writes them
+  ({adr-004}).
+| Predictability | The same values always render the same resources; every option has rendering checks ({adr-005}).
+| Maintainability | Each option lives in its own files ({adr-002}).
+| Simplicity for the application | The application reads its settings as Spring configuration files ({adr-003}).
+|===
+
+== Stakeholders
+
+.Stakeholders
+[cols="<.<1h,<.<3a", options="header", frame="topbot", grid="rows"]
+|===
+| Role | Expectation
+| Project owner | Decides the architecture and releases the chart.
+| Operators of a cluster | Install the chart with Argo CD and need clear values and upgrade notes.
+| Developers of an application | Need to know which Spring properties the chart writes.
+|===

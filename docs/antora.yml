@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Roland T. Lichti
+# SPDX-License-Identifier: Apache-2.0
+name: helm-microservice
+version: 4.x
+title: Microservice Helm Chart
+nav:
+  - modules/ROOT/pages/_nav.adoc
+  - modules/arc42/pages/_nav.adoc
+  - modules/ROOT/pages/_nav.bottom.adoc
+asciidoc:
+  attributes:
+    system: <code>microservice</code>
+    chart: <code>microservice</code>

@@ -1,0 +1,71 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+:adr-title: Spring Configuration Files in /etc/spring
+:adr-state: Accepted
+:adr-date: 2026-12-25
+:adr-expires: ./.
+:adr-author: klenkes74
+:adr-body: klenkes74
+:adr-seq: 003
+:adr-short: ADR-{adr-seq}
+= {adr-short} -- {adr-title}
+include::partial$config.adoc[]
+
+[cols="<.<8h,<.<12a", frame="topbot", grid="rows"]
+|===
+| ADR | {adr-short}
+| Title | {adr-title}
+| State | {adr-state}
+| Author | {adr-author}
+| Decision Body | {adr-body}
+| Valid from | {adr-date}
+| Expires | {adr-expires}
+|===
+
+This ADR decides how the chart passes settings and credentials to the Spring Boot application.
+
+== Context
+
+Earlier versions of the chart passed settings through environment variables, config trees, and several mount
+paths. Environment variables need a prefix per option, cannot express lists or maps well, and appear in the pod
+specification. Each option had its own mount path, so the application needed a property per option to find it.
+
+== Decision
+
+. Each option that configures the application writes one file `application-<profile>.yaml` with the complete Spring
+  properties of the option. The profile is the name of the option, for example `sso` or `encryption`.
+. Files with credentials live in a Secret, the others in a ConfigMap. The deployment mounts all files into one
+  projected volume at `/etc/spring`.
+. The deployment sets `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/etc/spring/` and lists the profiles in
+  `SPRING_PROFILES_INCLUDE`, in a fixed order with `k8s` first (`microservice.springProfiles`). A mounted file
+  overrides the keys of the same name in the files of the application.
+. Each Secret with a configuration file carries the label `spring.cloud.kubernetes.secret` and the annotation
+  `spring.cloud.kubernetes.secret.apps`, so that the Configuration Watcher restarts the application after a change.
+. The chart sets no environment variables for options; the deployment sets only the profiles, the configuration
+  location, the log level, and facts about the pod. Properties that several applications read, such as
+  `kp.sso.roles-claim`, have the prefix `kp.`.
+
+== Consequences
+
+* The application needs no chart-specific code to read its settings; Spring Boot reads the files.
+* A setting has one source: the file of its option.
+* Changing an option changes its Secret, and the Configuration Watcher restarts the application.
+* Incompatible changes of a file are breaking changes of the chart.
+
+== Changelog
+
+The following table lists the changes of this ADR ({adr-001}).
+
+.Changes of ADR-003
+[cols="<.<1h,<.<4a", options="header", frame="topbot", grid="rows"]
+|===
+| Date | Change
+| 2026-12-25
+| Decision accepted.
+|===
+
+== Further Reading
+
+* {spring-config}
+
+<<<

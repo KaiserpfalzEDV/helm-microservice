@@ -1,0 +1,12 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Deployment View
+include::partial$config.adoc[]
+
+This chapter describes where the chart runs and where it is published.
+
+* The workflow `release-please.yml` publishes each release to `oci://quay.io/kaiserpfalzedv/helm` as
+  `microservice:<version>`.
+* Argo CD Applications reference the chart with `repoURL: quay.io/kaiserpfalzedv/helm` and `chart: microservice`.
+* A release runs in one namespace. The CloudNativePG cluster, Redis, and all Secrets of the release live in the same
+  namespace. The RabbitMQ broker and the secret store `bitwarden-secret-store` are shared by the cluster.

@@ -1,0 +1,40 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Testing
+include::partial$config.adoc[]
+
+This concept describes how the chart is tested. {adr-005} makes the rendering checks binding.
+
+== Tools
+
+The checks need Helm 3, Bash, and Python 3 with PyYAML. Build the dependencies once before the first run:
+
+. Run `helm dependency build helm`.
+. Run `helm lint helm`.
+. Run each check, for example `bash helm/tests/render-sso.sh`.
+
+To run all checks, use `for t in helm/tests/render-*.sh; do bash "$t" || break; done`.
+
+== Structure of a Check
+
+A check renders the chart with `helm template` into a temporary directory and checks the result. It follows this
+order:
+
+. Render the default values and check that the option creates no resource.
+. Render typical values and compare the resources of the option as complete structures.
+. Render each special case, such as empty optional values, and compare again.
+. Render each invalid value and expect the rendering to fail.
+
+The function `fail` ends the check with a message. A check prints `render-<name>: OK` when it passes.
+
+== Secret Templates
+
+Secrets of External Secrets contain template expressions such as `{{ .clientId | toJson }}`. A check replaces each
+expression with a value that contains a quotation mark, a colon, a hash, and a backslash, and then parses the
+result as YAML. So a missing `toJson` makes the check fail.
+
+== Refactoring
+
+A change that only moves definitions MUST NOT change the output. Capture the output of all checks before and after
+the change, for example with a wrapper of `helm` that stores each output, and compare both directories with
+`diff -r`.

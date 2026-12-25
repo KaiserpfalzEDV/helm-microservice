@@ -1,0 +1,59 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Mail Sending
+include::partial$config.adoc[]
+:description: Spring Boot mail sender (SMTP) of the microservice and its secrets.
+
+The chart can configure the Spring Boot mail sender (`spring.mail.*`).
+This page describes the Secret, the profile, and the properties that the chart sets.
+
+== Enabling the Mail Sender
+
+Set `smtp.enabled: true`.
+The chart creates the `ExternalSecret` `<fullname>-smtp` from the store `secrets.store`.
+Its only key `application-smtp.yaml` is mounted in `/etc/spring`.
+The application gets the profile `smtp` in `SPRING_PROFILES_INCLUDE` and the directory in
+`SPRING_CONFIG_ADDITIONAL_LOCATION`.
+See xref:configuration/spring-configuration-files.adoc[].
+
+== Properties
+
+The file `application-smtp.yaml` sets these properties:
+
+[cols="2,3",options="header"]
+|===
+| Property | Value
+
+| `spring.mail.host`, `spring.mail.port`
+| `smtp.host`, `smtp.port`
+
+| `spring.mail.username`, `spring.mail.password`
+| the Bitwarden secrets whose UUIDs are `smtp.username` and `smtp.password`
+
+| `mail.smtp.auth`
+| set in `spring.mail.properties`
+
+| `mail.smtp.ssl.enable`
+| set for port `465` (implicit TLS)
+
+| `mail.smtp.starttls.enable`, `mail.smtp.starttls.required`
+| set for every other port (mandatory STARTTLS)
+
+| `mail.from` in `spring.mail.properties`
+| `smtp.fromAddress`, if set
+|===
+
+== Restart After a Change
+
+The Secret carries the label `spring.cloud.kubernetes.secret`.
+With `serviceAccount.configurationWatcher.enabled`, the {gloss_configuration-watcher} restarts the application after a
+change.
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-smtp.sh
+----

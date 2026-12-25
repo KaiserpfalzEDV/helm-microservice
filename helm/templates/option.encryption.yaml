@@ -1,0 +1,10 @@
+{{- if .Values.encryption.enabled }}
+{{- include "microservice.encryption.validate" . }}
+---
+# Secret <fullname>-encryption: application-encryption.yaml with the keys of the field encryption (torg.encryption.*).
+# The deployment mounts it in /etc/spring and includes the profile "encryption". Every key comes from Bitwarden: its
+# vaultKey is the UUID of the Bitwarden secret.
+{{- include "microservice.bitwardenProfileSecret" (dict "root" . "profile" "encryption" "refreshInterval" .Values.encryption.refreshInterval
+  "config" (include "microservice.encryption.applicationConfig" .)
+  "keys" (include "microservice.encryption.secretKeys" . | fromJsonArray)) }}
+{{- end }}

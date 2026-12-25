@@ -1,0 +1,121 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Microservice Helm Chart
+include::partial$config.adoc[]
+:description: User documentation of the Helm chart microservice for Spring Boot microservices.
+
+The Helm chart `microservice` deploys a Spring Boot microservice to Kubernetes.
+The chart bundles the optional parts that such a service needs.
+You switch each part on with a value of its own, and the chart renders the matching Kubernetes resources.
+
+The chart can deploy:
+
+* the microservice itself, with its service, ingress, probes, and autoscaling;
+* a PostgreSQL cluster managed by {gloss_cnpg}, with network policy, monitoring, and alerts;
+* a Redis session store for Spring Session;
+* RabbitMQ messaging resources, which the RabbitMQ Messaging Topology Operator creates;
+* the Spring Boot mail sender (SMTP), sign-in with OpenID Connect (SSO), and the keys of the field encryption;
+* a Discord sign-in and a Discord bot;
+* data images and init containers;
+* an `ImageUpdater` resource for the {gloss_argocd-image-updater}.
+
+IMPORTANT: The chart only reads secrets, and it reads them through the {gloss_eso} from the {gloss_bitwarden}.
+The chart never writes Bitwarden secrets.
+You create each secret in Bitwarden by hand and give the chart its UUID.
+
+== Installation
+
+The chart is published as an {gloss_oci} chart at `oci://quay.io/kaiserpfalzedv/helm/microservice`.
+Install it with {gloss_helm}:
+
+[source,shell]
+----
+helm install <release> oci://quay.io/kaiserpfalzedv/helm/microservice --version <version>
+----
+
+For {gloss_argocd}, set the `repoURL` of the Application source to `quay.io/kaiserpfalzedv/helm` and the `chart` to
+`microservice`:
+
+[source,yaml]
+----
+source:
+  repoURL: quay.io/kaiserpfalzedv/helm
+  chart: microservice
+  targetRevision: <version>
+----
+
+The chart needs the following components in the cluster, depending on the parts that you enable:
+
+[cols="1,2",options="header"]
+|===
+| Part | Required components
+
+| Secrets of all optional parts
+| {gloss_eso} and a `SecretStore` for the {gloss_bitwarden} (`secrets.store`)
+
+| PostgreSQL
+| the {cnpg} operator
+
+| Redis session store
+| the {redis-operator} and the External Secrets Operator with the `Password` generator
+
+| RabbitMQ messaging
+| the {rabbitmq-topology-operator} and a shared RabbitMQ broker
+
+| Restart after a Secret change
+| the {gloss_configuration-watcher}, which the chart can deploy
+
+| Image updates
+| {gloss_argocd-image-updater} and its custom resource definition (CRD) `imageupdaters.argocd-image-updater.argoproj.io`
+
+| Data images
+| Kubernetes 1.36 or newer and containerd 2.1 or newer
+|===
+
+== Pages
+
+Each page describes one part of the chart.
+The values are those of `helm/values.yaml` in the repository of the chart.
+
+[cols="1,2",options="header"]
+|===
+| Page | Content
+
+| xref:configuration/spring-configuration-files.adoc[]
+| How the chart mounts all Spring configuration files and which {gloss_spring-profile} each file activates
+
+| xref:configuration/postgresql.adoc[]
+| PostgreSQL cluster, read-only pool, network access, monitoring, and alerts
+
+| xref:configuration/redis.adoc[]
+| Redis session store with network policy, metrics, and alerts
+
+| xref:configuration/smtp.adoc[]
+| Spring Boot mail sender
+
+| xref:configuration/sso.adoc[]
+| Sign-in with OpenID Connect and the JWT resource server
+
+| xref:configuration/encryption.adoc[]
+| Keys of the field encryption
+
+| xref:configuration/discord.adoc[]
+| Discord sign-in and Discord bot
+
+| xref:configuration/messaging.adoc[]
+| RabbitMQ user, permissions, and topology
+
+| xref:configuration/data-images.adoc[]
+| Init containers and data images
+
+| xref:configuration/image-updater.adoc[]
+| `ImageUpdater` resource for the Argo CD Image Updater
+
+| xref:upgrading.adoc[]
+| Changes and upgrade notes for each version
+|===
+
+== About This Documentation
+
+The documentation is written in AsciiDoc and built with {antora}.
+The architecture documentation follows the {arc42} template.

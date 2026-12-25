@@ -1,0 +1,20 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Building Block View
+include::partial$config.adoc[]
+
+This chapter shows the parts of the chart.
+
+.Building blocks
+[cols="<.<2h,<.<3a", options="header", frame="topbot", grid="rows"]
+|===
+| Building block | Content
+| `helm/Chart.yaml` | Name, version, and the dependency `cluster` (CloudNativePG) with alias `postgres`.
+| `helm/values.yaml` | Documented defaults of all options.
+| `helm/templates/deployment.yaml`, `service.yaml`, `ingress.yaml` | The application itself.
+| `helm/templates/option.<name>.yaml` | Resources of one option ({adr-002}).
+| `helm/templates/_<name>.tpl` | Named templates of one option.
+| `helm/templates/_helpers.tpl` | Shared named templates.
+| `helm/files/` | Files that the templates embed, such as Prometheus rules.
+| `helm/tests/render-<name>.sh` | Rendering checks ({adr-005}).
+|===

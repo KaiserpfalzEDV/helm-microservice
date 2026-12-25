@@ -1,0 +1,254 @@
+---
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: {{ include "microservice.fullname" . }}
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+    app.kubernetes.io/component: {{ .Values.component | default "microservice" }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  progressDeadlineSeconds: 180
+  selector:
+    matchLabels:
+      {{- include "microservice.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        # The Configuration Watcher ignores ConfigMaps: roll out when application-k8s.yaml changes.
+        checksum/spring-k8s: {{ include "microservice.k8s.applicationConfig" . | sha256sum }}
+      labels:
+        {{- include "microservice.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: {{ .Values.component | default "microservice" }}
+    spec:
+      terminationGracePeriodSeconds: 10
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "microservice.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automount }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.initContainers }}
+      initContainers:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if or (.Values.service.enabled) (.Values.metrics.enabled) }}
+          ports:
+            {{- if .Values.service.enabled }}
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+            {{- end }}
+            {{- if or (.Values.metrics.enabled) }}
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+              protocol: TCP
+            {{- end }}
+            {{- if .Values.probes.enabled }}
+                {{- if .Values.probes.default }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health/readiness
+                    {{- if .Values.metrics.enabled }}
+              port: metrics
+                    {{- else }}
+              port: http
+                    {{- end }}
+            periodSeconds: 3
+            successThreshold: 1
+            failureThreshold: 100
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+                    {{- if .Values.metrics.enabled }}
+              port: metrics
+                    {{- else }}
+              port: http
+                    {{- end }}
+            periodSeconds: 30
+            successThreshold: 1
+            failureThreshold: 4
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+                    {{- if .Values.metrics.enabled }}
+              port: metrics
+                    {{- else }}
+              port: http
+                    {{- end }}
+            periodSeconds: 10
+            successThreshold: 1
+            failureThreshold: 3
+          {{- else }}
+          {{- if .Values.probes.startup }}
+          startupProbe:
+            {{- toYaml .Values.probes.startup| nindent 12 }}
+          {{- end }}
+          {{- if .Values.probes.readiness }}
+          readinessProbe:
+            {{- toYaml .Values.probes.readiness| nindent 12 }}
+          {{- end }}
+          {{- if .Values.probes.liveness }}
+          livenessProbe:
+            {{- toYaml .Values.probes.liveness| nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.envFrom }}
+          envFrom:
+          {{- .Values.envFrom | toYaml | nindent 10 }}
+          {{- end }}
+          env:
+          {{- /* Every mounted Spring configuration file lives in /etc/spring (volume "spring-config"); the profile
+                 "k8s" is always there. */}}
+          - name: SPRING_PROFILES_INCLUDE
+            value: {{ include "microservice.springProfiles" . | fromJsonArray | join "," }}
+          - name: SPRING_CONFIG_ADDITIONAL_LOCATION
+            value: "file:/etc/spring/"
+          - name: LOGGING_LEVEL_ROOT
+            value: WARN
+          - name: POD_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+          - name: POD_IP
+            valueFrom:
+              fieldRef:
+                fieldPath: status.podIP
+          - name: POD_NODE
+            valueFrom:
+              fieldRef:
+                fieldPath: spec.nodeName
+          - name: CPU_MAX
+            valueFrom:
+              resourceFieldRef:
+                containerName: {{ .Chart.Name }}
+                resource: limits.cpu
+                divisor: 1m
+          - name: CPU_REQUESTED
+            valueFrom:
+              resourceFieldRef:
+                containerName: {{ .Chart.Name }}
+                resource: requests.cpu
+                divisor: 1m
+          - name: MEMORY_MAX
+            valueFrom:
+              resourceFieldRef:
+                containerName: {{ .Chart.Name }}
+                resource: limits.memory
+                divisor: 1Mi
+          - name: MEMORY_REQUESTED
+            valueFrom:
+              resourceFieldRef:
+                containerName: {{ .Chart.Name }}
+                resource: requests.memory
+                divisor: 1Mi
+          {{- if .Values.env }}
+          {{ .Values.env | toYaml | nindent 10 }}
+          {{- end }}
+          volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+            readOnly: false
+          - name: spring-config
+            mountPath: /etc/spring
+            readOnly: true
+          {{- range .Values.mounts }}
+          - name: {{ .name }}
+            mountPath: {{ .path }}
+            {{- if .subPath }}
+            subPath: {{ .subPath }}
+            {{- end }}
+            {{- if .readOnly }}
+            readOnly: {{ .readOnly }}
+            {{- end }}
+          {{- end }}
+          {{- range .Values.dataImages }}
+          {{- if include "microservice.dataImage.inDeployment" . }}
+          - name: {{ required "dataImages[].name is required" .name }}
+            mountPath: {{ required (printf "dataImages[%s].mountPath is required" .name) .mountPath }}
+            {{- with .subPath }}
+            subPath: {{ . }}
+            {{- end }}
+            readOnly: true
+          {{- end }}
+          {{- end }}
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: {{ .Values.tmpSize }}
+      # /etc/spring: application.<type> of applicationConfig and application-<profile>.yaml of every enabled profile as
+      # files of one directory. A projected volume (no subPath) keeps receiving updates of its sources.
+      - name: spring-config
+        projected:
+          sources:
+          {{- if .Values.applicationConfig.enabled }}
+          - configMap:
+              name: {{ include "microservice.fullname" . }}-application-config
+              items:
+              - key: application-config
+                path: application.{{ .Values.applicationConfig.type }}
+          {{- end }}
+          # Profile "k8s" (always): no secrets, so a ConfigMap.
+          - configMap:
+              name: {{ include "microservice.fullname" . }}-k8s
+              items:
+              - key: application-k8s.yaml
+                path: application-k8s.yaml
+          {{- range $profile := include "microservice.springProfiles" . | fromJsonArray }}
+          {{- if ne $profile "k8s" }}
+          # Profile "{{ $profile }}": a Secret of External Secrets.
+          - secret:
+              name: {{ include "microservice.springProfile.secretName" (dict "root" $ "profile" $profile) }}
+              items:
+              - key: application-{{ $profile }}.yaml
+                path: application-{{ $profile }}.yaml
+          {{- end }}
+          {{- end }}
+      {{- range .Values.mounts }}
+      - name: {{ .name }}
+        {{- toYaml .spec | nindent 8 }}
+      {{- end}}
+      {{- range .Values.dataImages }}
+      {{- if include "microservice.dataImage.inDeployment" . }}
+      # Data image, mounted read-only as image volume.
+      - name: {{ .name }}
+        image:
+          reference: {{ include "microservice.dataImage.reference" . }}
+          pullPolicy: {{ .pullPolicy | default "IfNotPresent" }}
+      {{- end }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 10 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 10 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 10 }}
+      {{- end }}

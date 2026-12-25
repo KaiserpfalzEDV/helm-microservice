@@ -1,0 +1,159 @@
+{{- if .Values.serviceAccount.configurationWatcher.enabled }}
+{{- if not (and .Values.metrics.enabled .Values.service.enabled) }}
+{{- fail "Configuration Watcher requires service.enabled and metrics.enabled for discovery and a separate management port" }}
+{{- end }}
+{{- if eq (.Values.metrics.port | int) (.Values.service.port | int) }}
+{{- fail "Configuration Watcher requires different application and management ports" }}
+{{- end }}
+{{- $fullname := include "microservice.fullname" . }}
+{{- $watcherName := printf "%s-configuration-watcher" $fullname }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $watcherName }}
+  namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $watcherName }}
+  namespace: {{ .Release.Namespace }}
+rules:
+- apiGroups: [""]
+  resources: [configmaps, secrets, pods, services, endpoints]
+  verbs: [get, list, watch]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $watcherName }}
+  namespace: {{ .Release.Namespace }}
+subjects:
+- kind: ServiceAccount
+  name: {{ $watcherName }}
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $watcherName }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $watcherName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $watcherName }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $watcherName }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ $watcherName }}
+      automountServiceAccountToken: true
+      {{- with .Values.serviceAccount.configurationWatcher.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: watcher
+        image: {{ .Values.serviceAccount.configurationWatcher.image | quote }}
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        ports:
+        - name: http
+          containerPort: 8888
+        startupProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: http
+          periodSeconds: 10
+          failureThreshold: 30
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: http
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: http
+        env:
+        - name: SPRING_CLOUD_KUBERNETES_SECRETS_ENABLED
+          value: "true"
+        - name: SPRING_CLOUD_KUBERNETES_RELOAD_MONITORING_CONFIG_MAPS
+          value: "false"
+        - name: SPRING_CLOUD_KUBERNETES_RELOAD_NAMESPACES_0
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: SPRING_CLOUD_KUBERNETES_CONFIGURATION_WATCHER_REFRESH_STRATEGY
+          value: shutdown
+        - name: SPRING_CLOUD_KUBERNETES_CONFIGURATION_WATCHER_ACTUATOR_PORT
+          value: {{ .Values.metrics.port | quote }}
+        - name: SPRING_CLOUD_KUBERNETES_CONFIGURATION_WATCHER_REFRESH_DELAY
+          value: {{ .Values.serviceAccount.configurationWatcher.refreshDelay | quote }}
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 128Mi
+---
+# Application and management port are open to all sources: the management port serves the public health checks.
+# The ingress routes /actuator/health to it (with metrics.exposeMetrics also /actuator/prometheus and
+# /actuator/metrics); kubelet probes and Prometheus reach it directly. /actuator/shutdown is not routed through the
+# ingress, but every client in the cluster that can reach the pod can call it. The watcher rule documents the
+# shutdown path; the first rule already admits it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-management
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "microservice.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+  - ports:
+    - protocol: TCP
+      port: {{ .Values.service.port }}
+    {{- if .Values.metrics.enabled }}
+    - protocol: TCP
+      port: {{ .Values.metrics.port }}
+    {{- end }}
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: {{ $watcherName }}
+          app.kubernetes.io/instance: {{ .Release.Name }}
+    ports:
+    - protocol: TCP
+      port: {{ .Values.metrics.port }}
+{{- end }}

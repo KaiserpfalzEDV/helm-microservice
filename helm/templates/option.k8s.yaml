@@ -1,0 +1,13 @@
+---
+# ConfigMap <fullname>-k8s: application-k8s.yaml (Spring profile "k8s") with the settings every microservice needs in
+# Kubernetes, mounted by the application in /etc/spring. The Configuration Watcher ignores ConfigMaps; the checksum
+# annotation of the Deployment rolls it out after a change.
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: {{ include "microservice.fullname" . }}-k8s
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+data:
+  application-k8s.yaml: |
+    {{- include "microservice.k8s.applicationConfig" . | nindent 4 }}

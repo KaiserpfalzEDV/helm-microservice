@@ -1,0 +1,64 @@
+{{- if .Values.ingress.enabled -}}
+{{- $fullName := include "microservice.fullname" . -}}
+---
+kind: Ingress
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+  {{- if or (.Values.tls.enabled) (.Values.ingress.annotations) }}
+  annotations:
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if $.Values.tls.enabled }}
+    cert-manager.io/cluster-issuer: {{ $.Values.tls.clusterIssuer | quote }}
+    cert-manager.io/certificate-name: {{ $fullName }}-tls
+    cert-manager.io/acme-http01-ingress-class: {{ $.Values.ingress.className | quote }}
+    cert-manager.io/hostname: {{ $.Values.ingress.host | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className | quote }}
+  tls:
+    - hosts:
+      - {{ .Values.ingress.host | quote }}
+      secretName: {{ $fullName }}-tls
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+        - path: /
+          pathType: Prefix
+          backend:
+            service:
+              name: {{ $fullName }}
+              port:
+                name: http
+        {{- if .Values.metrics.enabled }}
+        - path: /actuator/health
+          pathType: Prefix
+          backend:
+            service:
+              name: {{ $fullName }}
+              port:
+                name: metrics
+        {{- if .Values.metrics.exposeMetrics }}
+        - path: /actuator/prometheus
+          pathType: Prefix
+          backend:
+            service:
+              name: {{ $fullName }}
+              port:
+                name: metrics
+        - path: /actuator/metrics
+          pathType: Prefix
+          backend:
+            service:
+              name: {{ $fullName }}
+              port:
+                name: metrics
+        {{- end }}
+        {{- end }}
+{{- end }}

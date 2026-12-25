@@ -1,0 +1,104 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Init Containers and Data Images
+include::partial$config.adoc[]
+:description: Init containers and data images (OCI images mounted as image volumes) of the microservice.
+
+The chart can run init containers and mount data images into the application and the db-update job.
+This page describes both options and shows how to read changelogs from data images.
+
+== Init Containers
+
+`initContainers` lists complete container specifications.
+The chart renders them as a template, so `"{{ .Values.image.tag }}"` works.
+It copies them into the Deployment in the given order.
+
+Init containers can mount the volume `tmp` and the volumes of `dataImages` and `mounts` by name.
+
+== Data Images
+
+`dataImages` mounts OCI images read-only as Kubernetes {gloss_image-volume}s.
+This needs Kubernetes 1.36 or newer and containerd 2.1 or newer, see {k8s-image-volumes}.
+A {gloss_data-image} holds files only, for example the Liquibase changelogs and data of a system.
+
+Each entry of `dataImages` has these keys:
+
+[cols="1,3",options="header"]
+|===
+| Key | Meaning
+
+| `name`
+| volume name, unique among the volumes of the pod
+
+| `repository`
+| image repository
+
+| `tag`
+| image tag; required unless `digest` is set
+
+| `digest`
+| image digest (`sha256:...`); takes precedence over `tag`
+
+| `pullPolicy`
+| `IfNotPresent` (default), `Always`, or `Never`
+
+| `mountPath`
+| where the containers see the content
+
+| `subPath`
+| directory inside the image to mount (optional)
+
+| `deployment`
+| mount into the application container (default `true`)
+
+| `dbUpdate`
+| mount into the db-update job (default `false`)
+|===
+
+A missing image keeps the pod in `ContainerCreating` (`ErrImagePull`).
+A wrong tag therefore never starts the application without its data.
+
+=== Example
+
+The db-update job reads the schema image at `/schema` and the data image at `/data`.
+The application reads only the data image.
+
+[source,yaml]
+----
+dataImages:
+  - name: schema
+    repository: quay.io/paladinsinn/codex-data-schema
+    tag: 1.5.0
+    mountPath: /schema
+    subPath: schema
+    deployment: false
+    dbUpdate: true
+  - name: data
+    repository: quay.io/paladinsinn/codex-data-open
+    tag: 1.5.0
+    mountPath: /data
+    subPath: data
+    dbUpdate: true
+----
+
+== Reading Changelogs From Data Images
+
+The db-updater image starts with `java -jar /app.jar`, which ignores other classpath entries.
+To read the changelogs from the data images, replace its entrypoint with `dbUpdate.command` and `dbUpdate.args`:
+
+[source,yaml]
+----
+dbUpdate:
+  command: [java, -XX:MaxRAMPercentage=75.0, "-Dloader.path=/schema,/data",
+            -cp, /app.jar, org.springframework.boot.loader.launch.PropertiesLauncher]
+  args: [--update-database]
+----
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-data-images.sh
+----

@@ -1,0 +1,18 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+include::partial$config.adoc[]
+* xref:index.adoc[]
+** Context
+*** xref:01_introduction_and_goals.adoc[]
+*** xref:02_architecture_constraints.adoc[]
+*** xref:03_system_scope_and_context.adoc[]
+*** xref:04_solution_strategy.adoc[]
+** xref:05_building_block_view.adoc[]
+** xref:06_runtime_view.adoc[]
+** xref:07_deployment_view.adoc[]
+** Appendix
+include::08_concepts/_nav.adoc[]
+*** xref:09_architecture_decisions/index.adoc[]
+include::09_architecture_decisions/_nav.adoc[]
+*** xref:10_quality_requirements.adoc[]
+*** xref:11_technical_risks.adoc[]

@@ -1,0 +1,50 @@
+{{- if .Values.imageUpdater.enabled }}
+{{- $iu := .Values.imageUpdater }}
+{{- $git := hasPrefix "git" $iu.writeBack.method }}
+{{- $application := default .Release.Name $iu.application }}
+{{- /* namePattern is a glob: an exact name keeps the updater away from the Applications of other teams. */}}
+{{- if regexMatch "[*?\\[\\]]" $application }}
+{{- fail (printf "imageUpdater.application %q must be the exact name of the Application of this release, without the glob characters * ? [ ]" $application) }}
+{{- end }}
+---
+# Lets the Argo CD Image Updater follow new tags of the application image. It lives in the namespace of the Argo CD
+# Applications, not in the namespace of the release.
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+kind: ImageUpdater
+metadata:
+  name: {{ include "microservice.fullname" . }}
+  namespace: {{ $iu.namespace }}
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+spec:
+  writeBackConfig:
+    method: {{ $iu.writeBack.method | quote }}
+    {{- if $git }}
+    gitConfig:
+      repository: {{ required "imageUpdater.writeBack.repository must be set for the Git write-back: the GitOps repository of the values file" $iu.writeBack.repository | quote }}
+      branch: {{ $iu.writeBack.branch | quote }}
+      writeBackTarget: {{ printf "helmvalues:%s" (required "imageUpdater.writeBack.valuesFile must be set for the Git write-back: the values file that receives image.repository and image.tag" $iu.writeBack.valuesFile) | quote }}
+    {{- end }}
+  applicationRefs:
+    - namePattern: {{ $application | quote }}
+      images:
+        - alias: {{ $iu.alias | quote }}
+          imageName: {{ default .Values.image.repository $iu.imageName | quote }}
+          commonUpdateSettings:
+            updateStrategy: {{ $iu.updateStrategy | quote }}
+            {{- with $iu.allowTags }}
+            allowTags: {{ . | quote }}
+            {{- end }}
+            {{- with $iu.ignoreTags }}
+            ignoreTags:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- with $iu.pullSecret }}
+            pullSecret: {{ . | quote }}
+            {{- end }}
+          manifestTargets:
+            helm:
+              name: image.repository
+              tag: image.tag
+{{- end }}

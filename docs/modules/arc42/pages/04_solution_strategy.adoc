@@ -1,0 +1,14 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Solution Strategy
+include::partial$config.adoc[]
+
+This chapter summarises the main approaches of the chart.
+
+* **Options instead of variants.** One chart serves every microservice. Each service is an option with
+  `enabled: false` by default ({adr-002}).
+* **Configuration files instead of environment variables.** Each option writes a complete
+  `application-<profile>.yaml` into `/etc/spring` ({adr-003}).
+* **Read-only secrets.** Credentials come from Bitwarden by UUID or from operators in the namespace ({adr-004}).
+* **Checks of the rendered output.** Every option has rendering checks ({adr-005}).
+* **Automated releases.** release-please versions the chart, and the workflow publishes it to Quay ({adr-006}).

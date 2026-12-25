@@ -1,0 +1,114 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Glossary
+include::partial$config.adoc[]
+:description: Terms used in the documentation of the microservice Helm chart.
+
+This glossary explains the terms used in the documentation of the Helm chart `microservice`.
+
+<<A>>, <<B>>, <<C>>, <<D>>, <<E>>, <<H>>, <<I>>, <<O>>, <<S>>
+
+[[A,A]]A
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[argo-cd]]Argo CD
+|A GitOps tool for Kubernetes.
+It deploys the chart from a Git repository and applies the resources with sync waves.
+See {argocd}.
+
+|[[argo-cd-image-updater]]Argo CD Image Updater
+|A component for {gloss_argocd} that follows new tags of container images.
+It commits the new tag into a values file of the GitOps repository.
+The chart can create its `ImageUpdater` resource.
+See {argocd-image-updater}.
+|===
+
+[[B,B]]B
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[bitwarden]]Bitwarden Secrets Manager
+|The secret store that holds the sensitive values of the microservice.
+The chart refers to a secret only by its UUID.
+The chart never writes Bitwarden secrets.
+See {bitwarden-sm}.
+|===
+
+[[C,C]]C
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[cloudnativepg]]CloudNativePG
+|A Kubernetes operator for PostgreSQL clusters.
+It creates the cluster, generates the password of the application user, and provides the services `<cluster>-r` and
+`<cluster>-ro`.
+See {cnpg}.
+
+|[[configuration-watcher]]Configuration Watcher
+|The Spring Cloud Kubernetes Configuration Watcher.
+It watches labelled Secrets and sends an HTTP shutdown request to the application after a change.
+Kubernetes then restarts the application with fresh mounted data.
+The chart deploys it with `serviceAccount.configurationWatcher.enabled`.
+See {spring-cloud-kubernetes}.
+|===
+
+[[D,D]]D
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[data-image]]Data Image
+|An OCI image that holds files only, for example the Liquibase changelogs and data of a system.
+The chart mounts it as an {gloss_image-volume}.
+See xref:configuration/data-images.adoc[].
+
+|[[db-update-job]]db-update Job
+|The Helm hook job that applies the database changes before the rollout.
+It runs with `dbUpdate.enabled` and reads the database Secret directly.
+|===
+
+[[E,E]]E
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[external-secrets-operator]]External Secrets Operator
+|A Kubernetes operator that creates Secrets from external stores.
+The chart uses its `ExternalSecret`, `SecretStore`, and `Password` resources.
+See {external-secrets}.
+|===
+
+[[H,H]]H
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[helm]]Helm
+|The package manager for Kubernetes.
+A Helm chart bundles the templates and default values of an application.
+See {helm}.
+|===
+
+[[I,I]]I
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[image-volume]]Image Volume
+|A Kubernetes volume type that mounts an {gloss_oci} image read-only into a pod.
+It needs Kubernetes 1.36 or newer and containerd 2.1 or newer.
+See {k8s-image-volumes}.
+|===
+
+[[O,O]]O
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[oci]]OCI
+|Open Container Initiative.
+The OCI image format and registry API store container images and, as OCI charts, also {gloss_helm} charts.
+This chart is published as `oci://quay.io/kaiserpfalzedv/helm/microservice`.
+|===
+
+[[S,S]]S
+[cols="<.<1,<.<3a",frame="topbot",grid="rows"]
+|===
+|[[secret-reader]]Secret Reader
+|The `SecretStore` `<fullname>-secret-reader` with its `ServiceAccount` and `Role`.
+It lets the {gloss_eso} read the Secrets that operators generate in the namespace of the release.
+See xref:configuration/spring-configuration-files.adoc#secret-reader[].
+
+|[[spring-profile]]Spring Profile
+|A named set of Spring configuration.
+The chart lists the active profiles in `SPRING_PROFILES_INCLUDE`.
+See {spring-config}.
+|===

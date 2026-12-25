@@ -1,0 +1,101 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+[[bibliography]]
+= Bibliography
+include::partial$config.adoc[]
+:description: External projects and sources that the documentation of the microservice Helm chart refers to.
+
+The bibliography lists the external projects and sources that the documentation refers to.
+
+[cols="<.<5a,<.<15a",frame="topbot",grid="rows"]
+|===
+| [[antora,ANTORA]]ANTORA
+| **The Antora Project**, 'Antora Documentation'. [Online]. Available: https://docs.antora.org/
+
+| [[arc42,ARC42]]ARC42
+| **G. Starke, P. Hruschka**, 'arc42 Template for Architecture Documentation'. [Online]. Available: https://arc42.org/
+
+| [[argocd,ARGOCD]]ARGOCD
+| **The Argo Project**, 'Argo CD - Declarative GitOps CD for Kubernetes'. [Online].
+  Available: https://argo-cd.readthedocs.io/en/stable/
+
+| [[argocd-image-updater,ARGOCD-IMAGE-UPDATER]]ARGOCD-IMAGE-UPDATER
+| **The Argo Project**, 'Argo CD Image Updater'. [Online].
+  Available: https://argocd-image-updater.readthedocs.io/en/stable/
+
+| [[asd-ste100,ASD-STE100]]ASD-STE100
+| **ASD Simplified Technical English Maintenance Group (ASD STEMG)**, 'ASD-STE100 Simplified Technical English'. Issue 9. ASD, January 2025. Free official copy on request. [Online]. Available: https://www.asd-ste100.org/
+
+| [[bitwarden-sm,BITWARDEN-SM]]BITWARDEN-SM
+| **Bitwarden**, 'Secrets Manager'. Bitwarden Help Center. [Online].
+  Available: https://bitwarden.com/help/secrets-manager-overview/
+
+| [[cnpg,CNPG]]CNPG
+| **The CloudNativePG Contributors**, 'CloudNativePG Documentation'. [Online].
+  Available: https://cloudnative-pg.io/documentation/current/
+
+| [[ec-write-clearly,EC-WRITE-CLEARLY]]EC-WRITE-CLEARLY
+| **European Commission, Directorate-General for Translation**, 'How to write clearly'. Publications Office of the European Union, 2011. ISBN: 978-92-79-16957-1, DOI: 10.2782/29211. [Online]. Available: https://op.europa.eu/en/publication-detail/-/publication/c2dab20c-0414-408d-87b5-dd3c6e5dd9a5/language-en
+
+| [[external-secrets,EXTERNAL-SECRETS]]EXTERNAL-SECRETS
+| **The External Secrets Operator Contributors**, 'External Secrets Operator'. [Online].
+  Available: https://external-secrets.io/latest/
+
+| [[google-style,GOOGLE-STYLE]]GOOGLE-STYLE
+| **Google**, 'Google developer documentation style guide'. Google for Developers, continuously updated, [Online]. Available: https://developers.google.com/style
+
+| [[govuk-style,GOVUK-STYLE]]GOVUK-STYLE
+| **Government Digital Service**, 'A to Z style guide'. GOV.UK content and publishing guidance, Open Government Licence v3.0, [Online]. Available: https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/style-guides/a-to-z-style-guide/
+
+| [[helm,HELM]]HELM
+| **The Helm Authors**, 'Helm Documentation'. [Online]. Available: https://helm.sh/docs/
+
+| [[iec-82079-1,IEC-82079-1]]IEC-82079-1
+| **IEC; IEEE**, 'IEC/IEEE 82079-1:2019 Preparation of information for use (instructions for use) of products — Part 1: Principles and general requirements'. Edition 2.0, May 2019. [Online]. Available: https://webstore.iec.ch/en/publication/29075
+
+| [[iso-24495-1,ISO-24495-1]]ISO-24495-1
+| **ISO**, 'ISO 24495-1:2023 Plain language — Part 1: Governing principles and guidelines'. Edition 1, June 2023. [Online]. Available: https://www.iso.org/standard/78907.html
+
+| [[iso-26514,ISO-26514]]ISO-26514
+| **ISO; IEC; IEEE**, 'ISO/IEC/IEEE 26514:2022 Systems and software engineering — Design and development of information for users'. Edition 1, January 2022. [Online]. Available: https://www.iso.org/standard/77451.html
+
+| [[iso-8601-1,ISO-8601-1]]ISO-8601-1
+| **ISO**, 'ISO 8601-1:2019 Date and time — Representations for information interchange — Part 1: Basic rules'. Edition 1, February 2019. [Online]. Available: https://www.iso.org/standard/70907.html
+
+| [[k8s-image-volumes,K8S-IMAGE-VOLUMES]]K8S-IMAGE-VOLUMES
+| **The Kubernetes Authors**, 'Use an Image Volume With a Pod'. Kubernetes Documentation. [Online].
+  Available: https://kubernetes.io/docs/tasks/configure-pod-container/image-volumes/
+
+| [[ksc-df-107,KSC-DF-107]]KSC-DF-107
+| **NASA John F. Kennedy Space Center, Engineering Directorate**, 'Technical Documentation Style Guide'. KSC-DF-107, Revision F, 2017-07-08. Approved for public release; distribution is unlimited. [Online]. Available: https://standards.nasa.gov/sites/default/files/standards/KSC/F/0/ksc-df-107_rev_f_07082017.pdf
+
+| [[ms-style,MS-STYLE]]MS-STYLE
+| **Microsoft**, 'Microsoft Writing Style Guide'. Microsoft Learn, continuously updated, [Online]. Available: https://learn.microsoft.com/en-us/style-guide/welcome/
+
+| [[nygard-adr,NYGARD-ADR]]NYGARD-ADR
+| **Nygard, Michael**, 'Documenting Architecture Decisions'. Cognitect (formerly Relevance) blog, 15 November 2011, [Online]. Available: https://www.cognitect.com/blog/2011/11/15/documenting-architecture-decisions
+
+| [[plain-guidelines,PLAIN-GUIDELINES]]PLAIN-GUIDELINES
+| **Plain Language Action and Information Network (PLAIN)**, 'Federal Plain Language Guidelines'. March 2011, Revision 1, May 2011. [Online]. Available (web version, archived PlainLanguage.gov repository): https://github.com/GSA/plainlanguage.gov/tree/main/_pages/guidelines
+
+| [[rabbitmq-topology-operator,RABBITMQ-TOPOLOGY-OPERATOR]]RABBITMQ-TOPOLOGY-OPERATOR
+| **Broadcom**, 'RabbitMQ Messaging Topology Operator'. RabbitMQ Documentation. [Online].
+  Available: https://www.rabbitmq.com/kubernetes/operator/using-topology-operator
+
+| [[redis-operator,REDIS-OPERATOR]]REDIS-OPERATOR
+| **OT-Container-Kit**, 'redis-operator'. [Online]. Available: https://github.com/OT-CONTAINER-KIT/redis-operator
+
+| [[rfc2119,RFC2119]]RFC2119
+| **Bradner, S.**, 'Key words for use in RFCs to Indicate Requirement Levels'. RFC 2119, BCP 14, IETF, March 1997. [Online]. Available: https://www.rfc-editor.org/info/rfc2119
+
+| [[rfc8174,RFC8174]]RFC8174
+| **Leiba, B.**, 'Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words'. RFC 8174, BCP 14, IETF, May 2017. [Online]. Available: https://www.rfc-editor.org/info/rfc8174
+
+| [[spring-cloud-kubernetes,SPRING-CLOUD-KUBERNETES]]SPRING-CLOUD-KUBERNETES
+| **VMware, Inc.**, 'Spring Cloud Kubernetes Configuration Watcher'. [Online].
+  Available: https://docs.spring.io/spring-cloud-kubernetes/reference/spring-cloud-kubernetes-configuration-watcher.html
+
+| [[spring-config,SPRING-CONFIG]]SPRING-CONFIG
+| **VMware, Inc.**, 'Externalized Configuration'. Spring Boot Reference Documentation. [Online].
+  Available: https://docs.spring.io/spring-boot/reference/features/external-config.html
+|===

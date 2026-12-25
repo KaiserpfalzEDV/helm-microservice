@@ -1,0 +1,11 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+:sectnums:
+:sectnumlevels: 5
+:sectlinks:
+:sectids:
+:sectanchors:
+:chapter-label: Chapter
+:icons: font
+include::ROOT:page$_bibliography.include.adoc[]
+include::ROOT:page$_glossary.include.adoc[]

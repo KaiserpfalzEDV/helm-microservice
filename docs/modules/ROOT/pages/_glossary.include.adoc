@@ -1,0 +1,15 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+:gloss_argocd: xref:helm-microservice:ROOT:glossary.adoc#argo-cd[&uarr;Argo CD]
+:gloss_argocd-image-updater: xref:helm-microservice:ROOT:glossary.adoc#argo-cd-image-updater[&uarr;Argo CD Image Updater]
+:gloss_bitwarden: xref:helm-microservice:ROOT:glossary.adoc#bitwarden[&uarr;Bitwarden Secrets Manager]
+:gloss_cnpg: xref:helm-microservice:ROOT:glossary.adoc#cloudnativepg[&uarr;CloudNativePG]
+:gloss_configuration-watcher: xref:helm-microservice:ROOT:glossary.adoc#configuration-watcher[&uarr;Configuration Watcher]
+:gloss_data-image: xref:helm-microservice:ROOT:glossary.adoc#data-image[&uarr;Data Image]
+:gloss_db-update-job: xref:helm-microservice:ROOT:glossary.adoc#db-update-job[&uarr;db-update Job]
+:gloss_eso: xref:helm-microservice:ROOT:glossary.adoc#external-secrets-operator[&uarr;External Secrets Operator]
+:gloss_helm: xref:helm-microservice:ROOT:glossary.adoc#helm[&uarr;Helm]
+:gloss_image-volume: xref:helm-microservice:ROOT:glossary.adoc#image-volume[&uarr;Image Volume]
+:gloss_oci: xref:helm-microservice:ROOT:glossary.adoc#oci[&uarr;OCI]
+:gloss_secret-reader: xref:helm-microservice:ROOT:glossary.adoc#secret-reader[&uarr;Secret Reader]
+:gloss_spring-profile: xref:helm-microservice:ROOT:glossary.adoc#spring-profile[&uarr;Spring Profile]

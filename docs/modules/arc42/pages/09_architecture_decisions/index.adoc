@@ -1,0 +1,25 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Architecture Decisions
+include::partial$config.adoc[]
+
+This chapter lists the Architecture Decision Records (ADRs) of the chart. {adr-001} defines how the project records
+and changes them. Copy `_template.adoc` for a new ADR.
+
+.Architecture decisions
+[cols="<.<1h,<.<4a", options="header", frame="topbot", grid="rows"]
+|===
+| ADR | Title
+| {adr-001}
+| Technical Writing and Architecture Decision Records
+| {adr-002}
+| One Template File per Option
+| {adr-003}
+| Spring Configuration Files in /etc/spring
+| {adr-004}
+| Secrets Read Only from Bitwarden
+| {adr-005}
+| Rendering Checks for Every Option
+| {adr-006}
+| Releases with release-please as OCI Chart
+|===

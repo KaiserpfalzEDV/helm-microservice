@@ -1,0 +1,15 @@
+{{- if .Values.discord.auth.enabled }}
+{{- $auth := .Values.discord.auth }}
+---
+# Secret <fullname>-discord-auth: application-discord-auth.yaml with the OAuth2 client registration and provider
+# "discord", mounted by the application in /etc/spring (profile "discord-auth"). discord.auth.clientId and
+# discord.auth.clientSecret are the UUIDs of the Bitwarden secrets. With sso.jwtIDP "discord", the file also holds the
+# JWT resource server of the SSO, whose audience is the client id of the SSO (sso.clientId).
+{{- $keys := list (list "clientId" $auth.clientId "discord.auth.clientId")
+                  (list "clientSecret" $auth.clientSecret "discord.auth.clientSecret") }}
+{{- if include "microservice.sso.jwtByDiscord" . }}
+{{- $keys = append $keys (list "ssoClientId" .Values.sso.clientId "sso.clientId") }}
+{{- end }}
+{{ include "microservice.bitwardenProfileSecret" (dict "root" . "profile" "discord-auth"
+  "config" (include "microservice.discordAuth.applicationConfig" .) "keys" $keys) }}
+{{- end }}

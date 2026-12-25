@@ -1,0 +1,8 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+**** xref:09_architecture_decisions/006_releases-with-release-please-and-oci.adoc[]
+**** xref:09_architecture_decisions/005_rendering-checks.adoc[]
+**** xref:09_architecture_decisions/004_secrets-read-only-from-bitwarden.adoc[]
+**** xref:09_architecture_decisions/003_spring-configuration-files.adoc[]
+**** xref:09_architecture_decisions/002_one-template-file-per-option.adoc[]
+**** xref:09_architecture_decisions/001_technical-writing-and-adrs.adoc[]

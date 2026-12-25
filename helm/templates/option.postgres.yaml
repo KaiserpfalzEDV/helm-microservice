@@ -1,0 +1,274 @@
+{{- if .Values.postgres.enabled }}
+{{- $fullname := include "microservice.fullname" . }}
+{{- $cluster := include "microservice.postgres.clusterName" . }}
+{{- $namespace := .Values.postgres.namespaceOverride | default .Release.Namespace }}
+{{- $monitoring := dig "cluster" "monitoring" "enabled" false .Values.postgres }}
+{{- if and $monitoring (dig "cluster" "monitoring" "prometheusRule" "enabled" false .Values.postgres) }}
+{{- fail "postgres.cluster.monitoring.prometheusRule.enabled must stay false: this chart renders the CloudNativePG alerts in the PrometheusRule <fullname>-postgres" }}
+{{- end }}
+{{- if and $monitoring .Values.cnpg.networkPolicy.enabled (not .Values.monitor.scraperPodLabels) }}
+{{- fail "monitor.scraperPodLabels must not be empty: without it every pod of monitor.namespace reaches the PostgreSQL metrics" }}
+{{- end }}
+{{- if .Values.cnpg.networkPolicy.enabled }}
+---
+# Clients of the CloudNativePG cluster: PostgreSQL (5432) for the application pods of this release, the db-update job,
+# the extra clients, the operator, and the cluster's own pods (replication, join jobs); the instance manager's status
+# port (8000) for the operator and the cluster's own pods; the metrics port (9187) for the Prometheus pods only. The
+# kubelet's probes on 8000 come from the node, which the CNI admits without a rule (Cilium: allow-localhost). Egress
+# stays open: the instance manager talks to the Kubernetes API and, with backups, to the object store.
+# NetworkPolicies are additive: no other policy may select the cluster's pods with broader rules.
+kind: NetworkPolicy
+apiVersion: networking.k8s.io/v1
+metadata:
+  name: {{ $fullname }}-postgres
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ $cluster }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "microservice.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: {{ .Values.component | default "microservice" }}
+        {{- if .Values.dbUpdate.enabled }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ printf "%s-db-update" $fullname | trunc 63 | trimSuffix "-" }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: db-update
+        {{- end }}
+        {{- with .Values.cnpg.networkPolicy.extraClients }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        # One element each: the pods must match both selectors.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.cnpg.operator.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.cnpg.operator.podLabels | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ $cluster }}
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+    {{- if $monitoring }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.monitor.namespace | default "monitoring" }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.monitor.scraperPodLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 9187
+    {{- end }}
+{{- end }}
+{{- if and $monitoring .Values.monitor.enabled }}
+{{- $instances := int (dig "cluster" "instances" 1 .Values.postgres) }}
+{{- $exclude := dig "cluster" "monitoring" "prometheusRule" "excludeRules" list .Values.postgres }}
+{{- if eq $instances 1 }}
+{{- /* A single instance has no standby: both HA alerts would always fire. */}}
+{{- $exclude = concat $exclude (list "CNPGClusterHACritical" "CNPGClusterHAWarning") }}
+{{- end }}
+{{- $rules := dict
+  "excludeRules" $exclude
+  "additionalLabels" (dig "cluster" "monitoring" "prometheusRule" "additionalLabels" dict .Values.postgres)
+  "value" "{{ $value }}"
+  "namespace" $namespace
+  "cluster" $cluster
+  "labels" (dict "job" "{{ $labels.job }}" "node" "{{ $labels.node }}" "pod" "{{ $labels.pod }}")
+  "podSelector" (printf "%s-([1-9][0-9]*)$" $cluster)
+  "Values" .Values.postgres
+  "Template" .Template }}
+{{- $selector := printf "namespace=\"%s\",pod=~\"%s-([1-9][0-9]*)$\"" $namespace $cluster }}
+{{- $database := dig "cluster" "initdb" "database" "app" .Values.postgres }}
+{{- $owner := dig "cluster" "initdb" "owner" "app" .Values.postgres }}
+{{- $hpa := .Values.autoscaling.enabled }}
+{{- $replicas := int .Values.replicaCount }}
+{{- $pods := printf "max by (namespace) (kube_horizontalpodautoscaler_status_current_replicas{namespace=\"%s\",horizontalpodautoscaler=\"%s\"})" .Release.Namespace $fullname }}
+{{- $maxPods := printf "max by (namespace) (kube_horizontalpodautoscaler_spec_max_replicas{namespace=\"%s\",horizontalpodautoscaler=\"%s\"})" .Release.Namespace $fullname }}
+{{- /* Without any connection of the application there is no series: count it as 0. */}}
+{{- $connections := printf "(sum by (namespace) (cnpg_backends_total{%s,datname=\"%s\",usename=\"%s\"}) or label_replace(vector(0), \"namespace\", \"%s\", \"\", \"\"))" $selector $database $owner $namespace }}
+{{- $maxConnections := printf "max by (namespace) (cnpg_pg_settings_setting{%s,name=\"max_connections\"})" $selector }}
+{{- $minPerPod := int .Values.cnpg.alerts.minConnectionsPerPod }}
+{{- $maxPerPod := int .Values.cnpg.alerts.maxConnectionsPerPod }}
+{{- $backups := dig "backups" "enabled" false .Values.postgres }}
+{{- $backupMetrics := ternary "barman_cloud_cloudnative_pg_io" "cnpg_collector" (eq (dig "backups" "method" "barmanObjectStore" .Values.postgres) "plugin") }}
+{{- $backupMaxAge := mul (int .Values.cnpg.alerts.backupMaxAgeHours) 3600 }}
+---
+# CloudNativePG default alerts (files/cnpg-prometheus-rules, rendered like the cluster subchart does) and this chart's
+# alerts: connections of the application against its pods (the current replicas of the HorizontalPodAutoscaler with
+# autoscaling, otherwise replicaCount), connection capacity, long transactions, deadlocks, transaction id wraparound,
+# and with postgres.backups.enabled backups and WAL archiving.
+# noinspection KubernetesUnknownResourcesInspection
+kind: PrometheusRule
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: monitoring.coreos.com/v1
+metadata:
+  name: {{ $fullname }}-postgres
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "microservice.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db
+spec:
+  groups:
+    - name: cloudnative-pg/{{ $cluster }}
+      rules:
+        {{- range $path, $_ := .Files.Glob "files/cnpg-prometheus-rules/*.yaml" }}
+        {{- $rule := tpl ($.Files.Get $path) $rules | nindent 10 | trim }}
+        {{- with $rule }}
+        - {{ $rule }}
+        {{- end }}
+        {{- end }}
+    - name: {{ $fullname }}-postgres
+      rules:
+        {{- if or $hpa (gt $replicas 2) }}
+        - alert: PostgresConnectionsBelowPods
+          expr: |
+            {{- if $hpa }}
+            ({{ $pods }} > 2)
+              and on (namespace)
+            ({{ $connections }} < on (namespace) ({{ $pods }} * {{ $minPerPod }}))
+            {{- else }}
+            {{ $connections }} < {{ mul $replicas $minPerPod }}
+            {{- end }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Not every pod of {{ $fullname }} keeps its PostgreSQL connections"
+            description: "More than two pods run, but user {{ $owner }} has fewer than {{ $minPerPod }} connection(s) per pod to database {{ $database }}. Pods without a connection cannot reach PostgreSQL."
+        {{- end }}
+        {{- if or $hpa (gt $replicas 3) }}
+        - alert: PostgresSingleClientConnection
+          expr: |
+            {{- if $hpa }}
+            ({{ $pods }} > 3)
+              and on (namespace)
+            ({{ $connections }} <= {{ $minPerPod }})
+            {{- else }}
+            {{ $connections }} <= {{ $minPerPod }}
+            {{- end }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "At most one pod of {{ $fullname }} is connected to PostgreSQL"
+            description: "More than three pods run, but user {{ $owner }} has at most one pod's connections to database {{ $database }}."
+        {{- end }}
+        - alert: PostgresConnectionCapacity
+          expr: |
+            {{- if $hpa }}
+            ({{ $maxPods }} * {{ $maxPerPod }}) >= on (namespace) (0.9 * {{ $maxConnections }})
+            {{- else }}
+            (0.9 * {{ $maxConnections }}) <= {{ mul $replicas $maxPerPod }}
+            {{- end }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The pods of {{ $fullname }} could exhaust PostgreSQL's max_connections"
+            description: "{{ if $hpa }}The HorizontalPodAutoscaler's maximum{{ else }}replicaCount{{ end }} times {{ $maxPerPod }} connections per pod reaches 90 % of max_connections. Raise max_connections or lower the pool size."
+        - alert: PostgresLongTransaction
+          expr: |
+            max by (namespace) (cnpg_backends_max_tx_duration_seconds{ {{- $selector -}} }) > {{ int .Values.cnpg.alerts.longTransactionSeconds }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "A transaction in {{ $cluster }} is open for more than {{ int .Values.cnpg.alerts.longTransactionSeconds }} seconds"
+            description: "Long transactions block vacuum and hold locks."
+        - alert: PostgresDeadlocks
+          expr: |
+            sum by (namespace) (increase(cnpg_pg_stat_database_deadlocks{ {{- $selector -}},datname="{{ $database }}"}[15m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Deadlocks in database {{ $database }} of {{ $cluster }}"
+            description: "PostgreSQL aborted transactions because of deadlocks in the last 15 minutes."
+        - alert: PostgresXidAgeHigh
+          expr: |
+            max by (namespace) (cnpg_pg_database_xid_age{ {{- $selector -}} }) > {{ int64 .Values.cnpg.alerts.xidAgeWarning }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Transaction id age in {{ $cluster }} is high"
+            description: "Vacuum does not freeze old transaction ids. At about 2.1 billion PostgreSQL stops all writes."
+        - alert: PostgresXidWraparound
+          expr: |
+            max by (namespace) (cnpg_pg_database_xid_age{ {{- $selector -}} }) > {{ int64 .Values.cnpg.alerts.xidAgeCritical }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Transaction id wraparound in {{ $cluster }} is close"
+            description: "At about 2.1 billion PostgreSQL stops all writes. Run VACUUM (FREEZE) on the oldest databases."
+        {{- if $backups }}
+        - alert: PostgresBackupFailed
+          expr: |
+            max by (namespace) ({{ $backupMetrics }}_last_failed_backup_timestamp{ {{- $selector -}} })
+              > on (namespace) max by (namespace) ({{ $backupMetrics }}_last_available_backup_timestamp{ {{- $selector -}} })
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The last backup of {{ $cluster }} failed"
+            description: "The newest backup attempt failed after the newest successful backup."
+        - alert: PostgresBackupTooOld
+          expr: |
+            (time() - max by (namespace) ({{ $backupMetrics }}_last_available_backup_timestamp{ {{- $selector -}} })) > {{ $backupMaxAge }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The newest backup of {{ $cluster }} is older than {{ .Values.cnpg.alerts.backupMaxAgeHours }} hours"
+            description: "Scheduled backups do not succeed."
+        - alert: PostgresBackupTooOldCritical
+          expr: |
+            (time() - max by (namespace) ({{ $backupMetrics }}_last_available_backup_timestamp{ {{- $selector -}} })) > {{ mul $backupMaxAge 2 }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The newest backup of {{ $cluster }} is older than {{ mul .Values.cnpg.alerts.backupMaxAgeHours 2 }} hours"
+            description: "Scheduled backups do not succeed; a restore would lose more than a day of data."
+        - alert: PostgresNoBackup
+          expr: |
+            absent({{ $backupMetrics }}_last_available_backup_timestamp{ {{- $selector -}} })
+          for: {{ .Values.cnpg.alerts.backupMaxAgeHours }}h
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $cluster }} has no successful backup"
+            description: "Backups are configured, but no successful backup exists."
+        - alert: PostgresWalArchivingFailing
+          expr: |
+            max by (namespace) (cnpg_pg_stat_archiver_last_failed_time{ {{- $selector -}} })
+              > on (namespace) max by (namespace) (cnpg_pg_stat_archiver_last_archived_time{ {{- $selector -}} })
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "WAL archiving of {{ $cluster }} fails"
+            description: "WAL files pile up on the data volume, and point-in-time recovery has a gap."
+        {{- end }}
+{{- end }}
+{{- end }}

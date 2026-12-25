@@ -1,0 +1,53 @@
+# Copyright (c) 2026 Roland T. Lichti
+# SPDX-License-Identifier: Apache-2.0
+#
+# Issue form for feature requests.
+name: I have an idea
+description: Suggest something new or something that could work better.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We love ideas! Tell us what would make the chart better for you.
+        You may write in English or German.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the chart?
+      options:
+        - Deployment, Service, or Ingress
+        - PostgreSQL (CloudNativePG)
+        - Redis session store
+        - Messaging (RabbitMQ)
+        - Mail (SMTP)
+        - Single sign-on (SSO)
+        - Field encryption
+        - Discord
+        - Init containers and data images
+        - Argo CD Image Updater
+        - Monitoring and alerts
+        - Documentation
+        - I am not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: wish
+    attributes:
+      label: What would you like?
+      description: Describe your idea in your own words.
+      placeholder: "Example: I would like to set the resources of the db-update job."
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help you?
+      description: Tell us what is hard or impossible today.
+      placeholder: "Example: The job runs out of memory on large changelogs."
+    validations:
+      required: true

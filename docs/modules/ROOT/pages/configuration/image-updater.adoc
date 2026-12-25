@@ -1,0 +1,119 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Argo CD Image Updater
+include::partial$config.adoc[]
+:description: ImageUpdater resource of the chart for the Argo CD Image Updater.
+
+With `imageUpdater.enabled`, the chart creates an `ImageUpdater` resource for the {gloss_argocd-image-updater}, see
+{argocd-image-updater}.
+The updater then follows new tags of the application image.
+It commits them into a values file of the GitOps repository.
+
+== Requirements
+
+The following requirements apply:
+
+* The updater and its CRD `imageupdaters.argocd-image-updater.argoproj.io` run in the cluster.
+  Without the CRD, the sync of the Application fails.
+* The `ImageUpdater` lives in the namespace of the {gloss_argocd} Applications (`imageUpdater.namespace`, default
+  `argocd`), not in the namespace of the release.
+  The `AppProject` of the Application must allow that namespace as destination.
+* Exactly one `ImageUpdater` matches an Application.
+  Remove a hand-made resource first and wait until it is gone.
+  If another Argo CD Application owns a resource of the same name (`<fullname>`), the sync fails with
+  `FailOnSharedResource=true`.
+  A resource of another name makes two `ImageUpdater` resources overwrite the changes of each other.
+
+== Values
+
+The keys below `imageUpdater` are:
+
+[cols="1,3",options="header"]
+|===
+| Key | Meaning
+
+| `namespace`
+| namespace of the Argo CD Applications (default `argocd`)
+
+| `application`
+| exact name of the Argo CD Application; defaults to the release name, which Argo CD sets to the name of the
+  Application; glob characters (`*`, `?`, `[`, `]`) are rejected, so the updater cannot change other Applications
+
+| `alias`
+| alias of the image in the `ImageUpdater` (default `app`)
+
+| `imageName`
+| image to follow; defaults to `image.repository`
+
+| `updateStrategy`
+| `newest-build` (default), `semver`, `digest`, `alphabetical`, or `calver`
+
+| `allowTags`
+| `regexp:<expression>` or `any`; the default allows only tags that end with a commit hash
+
+| `ignoreTags`
+| glob patterns of tags to leave out
+
+| `pullSecret`
+| registry credentials for this image, for example `pullsecret:argocd/quay-io`; empty uses the registry configuration
+  of the updater
+
+| `writeBack.method`
+| `git:secret:<secret>` (default `git:secret:image-updater-git`) or `argocd`
+
+| `writeBack.repository`
+| GitOps repository of the values file; required for the Git write-back
+
+| `writeBack.branch`
+| branch to commit to (default `main`)
+
+| `writeBack.valuesFile`
+| path of the values file from the repository root, with a leading `/`; required for the Git write-back
+|===
+
+== Values File
+
+The updater writes `image.repository` and `image.tag` into `writeBack.valuesFile`.
+Add that file as the **last** values file of the Application, so that its keys win.
+
+`dbUpdate.image` and `dataImages` do not follow the updater.
+
+== Tag Selection
+
+The default `allowTags` fits pipelines that push every build with a tag that ends with the commit hash.
+Examples are `1.5.0-f158282` and `1.5.1-SNAPSHOT-044e3e9`.
+The same pipelines also push moving tags, such as `latest` and `1.5.1-SNAPSHOT`.
+The updater treats tags as immutable, so it must not see moving tags.
+
+For an instance that runs only releases, use `semver` with the release tags:
+
+[source,yaml]
+----
+imageUpdater:
+  enabled: true
+  updateStrategy: semver
+  allowTags: 'regexp:^[0-9]+\.[0-9]+\.[0-9]+$'
+  writeBack:
+    repository: https://github.com/KaiserpfalzEDV/gitops-paladins-inn.git
+    valuesFile: /pandur/torganized-play/config/torg-codex-ng.image.yml
+----
+
+A development instance that follows snapshots and releases uses the defaults:
+
+[source,yaml]
+----
+imageUpdater:
+  enabled: true
+  writeBack:
+    repository: https://github.com/KaiserpfalzEDV/gitops-paladins-inn.git
+    valuesFile: /pandur/torganized-play/config/torg-codex-ng-dev.image.yml
+----
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-image-updater.sh
+----

@@ -1,0 +1,91 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Discord
+include::partial$config.adoc[]
+:description: Discord sign-in and Discord bot of the microservice.
+
+The chart can configure a Discord sign-in and a Discord bot.
+Both parts are optional and independent.
+This page describes the Secrets, the profiles, and the properties of each part.
+
+Each part gets an `ExternalSecret` from the store `secrets.store`.
+It also gets a Secret that is labelled for the {gloss_configuration-watcher}, and a Spring profile with its file in
+`/etc/spring`.
+See xref:configuration/spring-configuration-files.adoc[].
+
+The sensitive values are the UUIDs of the Bitwarden secrets.
+A missing UUID stops the rendering.
+
+== Sign-In
+
+Set `discord.auth.enabled`.
+The chart creates the profile `discord-auth` and the Secret `<fullname>-discord-auth`.
+The file `application-discord-auth.yaml` sets the OAuth2 client registration and the provider `discord` below
+`spring.security.oauth2.client`.
+
+[cols="2,3",options="header"]
+|===
+| Property | Value
+
+| client id, client secret
+| the Bitwarden secrets whose UUIDs are `discord.auth.clientId` and `discord.auth.clientSecret`
+
+| `client-authentication-method`
+| `client_secret_post`
+
+| `authorization-grant-type`
+| `authorization_code`
+
+| scopes
+| `discord.auth.scopes`
+
+| redirect URI
+| `discord.auth.redirectUri` (default `{baseUrl}/login/oauth2/code/discord`)
+
+| provider endpoints
+| the Discord endpoints below `https://discord.com`
+
+| user name attribute
+| `username`
+|===
+
+Discord issues opaque access tokens without JWKS or token introspection.
+The JWT resource server therefore comes from the SSO:
+
+* With `sso.enabled` and `sso.jwtIDP: discord`, the file also sets `spring.security.oauth2.resourceserver.jwt`.
+  The `issuer-uri` comes from `sso.issuerUri`.
+  The audience is the client id of the SSO: the Bitwarden UUID `sso.clientId`, key `ssoClientId` of the Secret.
+* With `sso.jwtIDP: sso`, the resource server is in `application-sso.yaml`.
+  See xref:configuration/sso.adoc[].
+
+== Bot
+
+Set `discord.bot.enabled`.
+The chart creates the profile `discord-bot` and the Secret `<fullname>-discord-bot`.
+The file `application-discord-bot.yaml` sets these properties:
+
+[cols="2,3",options="header"]
+|===
+| Property | Value
+
+| `discord.bot.enabled`
+| `true`
+
+| `application-id`
+| the Bitwarden secret whose UUID is `discord.bot.applicationId`
+
+| `public-key`
+| the Bitwarden secret whose UUID is `discord.bot.publicKey`
+
+| `bot-token`
+| the Bitwarden secret whose UUID is `discord.bot.token`
+|===
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-discord.sh
+----

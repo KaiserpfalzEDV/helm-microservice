@@ -1,0 +1,198 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Redis Session Store
+include::partial$config.adoc[]
+:description: Single-node Redis session store for Spring Session with network policy, metrics, and alerts.
+
+The chart can run a single-node Redis for Spring Session next to the microservice.
+This page lists the resources that the chart creates, the Spring configuration, and the rules for restarts.
+
+== Prerequisites
+
+Set `redis.enabled: true`.
+The cluster needs the {redis-operator} and the {gloss_eso} with the `Password` generator.
+The application needs `spring-boot-starter-session-data-redis`.
+
+== Resources
+
+The chart creates these resources:
+
+* The `Redis` resource `<fullname>-redis` with the Service `<fullname>-redis`.
+  Both carry the label `app.kubernetes.io/component: session-store`.
+  The data lives on a volume of the size `redis.storage.size` (`redis.storage.storageClassName`).
+  Without storage, sessions are lost when Redis restarts.
+* The `Secret` `<fullname>-redis`, which an `ExternalSecret` generates from a `Password` generator.
+  It holds `user.acl` for Redis and `application-redis.yaml` for the application.
+  The chart labels it for the {gloss_configuration-watcher}.
+* The `ConfigMap` `<fullname>-redis-config` with `redis-additional.conf`.
+* The `NetworkPolicy` `<fullname>-redis`.
+* With the exporter, the exporter sidecar, and with `monitor.enabled`, the `PodMonitor` and the `PrometheusRule`.
+
+== Application Configuration
+
+`application-redis.yaml` sets the connection and Spring Session:
+
+* The connection: `spring.data.redis.host`, `port`, `username`, and the generated `password`.
+* Spring Data Redis repositories are disabled, because the ACL user may only use the session keys.
+* Spring Session:
+** `namespace` from `redis.sessionNamespace`.
+** `repository-type: default`.
+** From `redis.session`: `filter-dispatcher-types` (default `request, error`, without `async`), `save-mode` (default
+  `on-set-attribute`), and `flush-mode` (default `on-save`).
+
+The application container gets the profile `redis` (`SPRING_PROFILES_INCLUDE`) and `application-redis.yaml` in
+`/etc/spring` (`SPRING_CONFIG_ADDITIONAL_LOCATION`).
+See xref:configuration/spring-configuration-files.adoc[].
+
+Every change of `application-redis.yaml` changes the `ExternalSecret`.
+The change generates new passwords and restarts Redis and the application, see <<restarts>>.
+
+== Memory Settings
+
+`redis-additional.conf` is included by Redis at start.
+It sets two values:
+
+[cols="2,1,4",options="header"]
+|===
+| Key | Default | Meaning
+
+| `redis.maxMemory` (`maxmemory`)
+| `150mb`
+| About 60 % of the default memory limit of 256 MiB.
+  The rest covers copy-on-write of the fork for persistence, fragmentation, and buffers.
+
+| `redis.maxMemoryPolicy` (`maxmemory-policy`)
+| `noeviction`
+| A full Redis rejects writes instead of dropping sessions.
+|===
+
+Change `redis.maxMemory` together with `redis.resources.limits.memory`.
+Redis restarts by itself, see <<restarts>>.
+
+== Access Control List
+
+The ACL disables the `default` user.
+It restricts the application user (`redis.username`, default `<fullname>`) to keys below `redis.sessionNamespace`.
+The user may run the commands in `redis.commands`.
+
+The ACL user cannot run `CONFIG`, so the `indexed` Spring Session repository is not supported.
+
+== Network Policy
+
+The `NetworkPolicy` `<fullname>-redis` admits only the application pods of the release, on TCP port `6379`.
+With the exporter, it also admits the Prometheus pods to the metrics port `9121`.
+The Prometheus pods are those that match `monitor.scraperPodLabels` (default `app.kubernetes.io/name: prometheus`) in
+the namespace `monitor.namespace` (default `monitoring`).
+
+The policy refuses these clients:
+
+* the db-update job,
+* the Configuration Watcher,
+* other releases in the namespace, and
+* other namespaces.
+
+The Redis pod opens no connections, so the policy denies all egress.
+The TCP probes of the kubelet come from the node.
+The CNI admits them without a rule (Cilium: `allow-localhost`).
+
+NetworkPolicies are additive.
+No other policy may select the Redis pod with broader rules.
+
+== Metrics
+
+`redis.exporter.enabled` (default `true`) adds the `redis_exporter` sidecar to the Redis pod.
+It listens on port `9121`.
+The sidecar signs in as its own ACL user:
+
+* The user name is `redis.exporter.username` (default `<redis username>-exporter`).
+* The password is a second generated password: the `Password` `<fullname>-redis-exporter`, key `exporter.password` in
+  the Secret.
+* The user may read no keys.
+  It may run only the commands in `redis.exporter.commands`.
+
+The exporter needs only `INFO`, which also reports `maxmemory`.
+It skips the metrics of every other command that the ACL refuses.
+The ACL does not grant two commands:
+
+* `SLOWLOG GET`, because it returns command arguments such as session ids.
+* `CONFIG GET`, because it returns the whole configuration.
+
+The chart disables the endpoint `/scrape?target=<address>` of the exporter.
+Otherwise, the exporter would connect to any address with its own credentials.
+
+With `monitor.enabled`, the `PodMonitor` `<fullname>-redis` scrapes the exporter every `redis.exporter.interval`.
+It uses the job label `<fullname>-redis`.
+
+== Alerts
+
+With the exporter and `monitor.enabled`, the chart creates the `PrometheusRule` `<fullname>-redis`.
+Every alert must hold for five minutes.
+
+The pods are the current replicas of the `HorizontalPodAutoscaler` with `autoscaling.enabled`, otherwise
+`replicaCount`.
+The connections are the Redis client connections without the own connection of the exporter.
+Each pod is expected to keep `redis.exporter.alerts.connectionsPerPod` connections (default `1`).
+
+[cols="2,1,4",options="header"]
+|===
+| Alert | Severity | Condition
+
+| `RedisMemoryHigh`
+| warning
+| used memory above 80 % of `maxmemory`
+
+| `RedisMemoryCritical`
+| critical
+| used memory above 90 % of `maxmemory`
+
+| `RedisClientConnectionsMismatch`
+| warning
+| more than two pods, connections differ from pods times `connectionsPerPod`
+
+| `RedisSingleClientConnection`
+| critical
+| more than three pods, connections at most `connectionsPerPod`
+|===
+
+Without autoscaling, the connection alerts exist only when `replicaCount` is above two or three.
+
+[#restarts]
+== Restarts and Password Renewal
+
+The chart generates the passwords once (`refreshPolicy: OnChange`).
+A change of the `ExternalSecret` generates new passwords.
+Enabling or disabling the exporter changes the `ExternalSecret`, too.
+The Configuration Watcher then restarts the application.
+
+Redis reads `user.acl` and `redis-additional.conf` only at start.
+The operator mounts `user.acl` with `subPath`.
+The chart therefore restarts Redis:
+
+* The `Redis` resource carries two annotations.
+  `checksum/redis-secret` holds the checksum of the `Password` generators and the `ExternalSecret`.
+  `checksum/redis-config` holds the checksum of `redis-additional.conf`.
+  The operator copies them into the pod template, so a change restarts Redis.
+  A new `maxmemory` does not renew the passwords.
+* The External Secrets Operator may still generate the new passwords when Redis restarts.
+  The `ExternalSecret` writes the same checksum into the Secret (key `config-hash`).
+  With `redis.storage.enabled`, an init container in the Redis pod waits until its Secret volume carries the checksum
+  that the pod was rendered for.
+  The kubelet refreshes the volume at its next pod sync, which takes up to about a minute.
+  The init container uses the Redis image and needs no extra image.
+  Without storage, there is no such guard, because the operator mounts additional volumes only through
+  `storage.volumeMount`.
+* {gloss_argocd} applies the `Password` generators, the `ExternalSecret`, and the `ConfigMap` `<fullname>-redis-config`
+  in sync wave `-1`, before the `Redis` resource.
+
+The Redis resources carry no chart or application version labels.
+The operator copies labels into the pod template and the Service selectors.
+A label change on the `ExternalSecret` would renew the password.
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-redis.sh
+----
