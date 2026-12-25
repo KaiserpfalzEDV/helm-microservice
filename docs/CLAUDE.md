@@ -52,6 +52,8 @@ services it needs as options (ADR-002).
 - **Restart:** Each Secret with a configuration file MUST carry the label `spring.cloud.kubernetes.secret: "true"`
   and the annotation `spring.cloud.kubernetes.secret.apps`, so that the Configuration Watcher restarts the
   application.
+- **Actuator:** The Spring Boot Actuator MUST NOT run on the application port. `management.server.port` is always
+  set: `metrics.port` with `metrics.enabled`, otherwise `8081` (ADR-007).
 - **Shared properties:** Properties that several applications read use the prefix `kp.`, for example
   `kp.sso.roles-claim`.
 
@@ -122,6 +124,7 @@ services it needs as options (ADR-002).
 | 004 | `004_secrets-read-only-from-bitwarden.adoc` |
 | 005 | `005_rendering-checks.adoc` |
 | 006 | `006_releases-with-release-please-and-oci.adoc` |
+| 007 | `007_actuator-on-management-port.adoc` |
 
 > This index MUST be kept in sync whenever an ADR is added, renamed, or superseded. Also update `_include.adoc`,
 > `_nav.adoc`, and `index.adoc` of the chapter.

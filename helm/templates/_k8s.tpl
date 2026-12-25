@@ -14,11 +14,10 @@ server:
         # The ingress sets X-Forwarded-*: redirects and generated links use the public scheme, host, and port.
         strategy: framework
 management:
-  {{- if .Values.metrics.enabled }}
   server:
-    # Management endpoints (probes, metrics) on their own port (metrics.port).
-    port: {{ .Values.metrics.port }}
-  {{- end }}
+    # Management endpoints (probes, metrics, shutdown) always on their own port, never on the application port
+    # (metrics.port with metrics.enabled, otherwise 8081).
+    port: {{ include "microservice.managementPort" . }}
   endpoint:
     shutdown:
       # Only the Configuration Watcher (serviceAccount.configurationWatcher.enabled) may restart the application.

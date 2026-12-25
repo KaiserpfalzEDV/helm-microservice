@@ -150,7 +150,7 @@ fi
 # Profile "k8s": always first, application-k8s.yaml from the ConfigMap <fullname>-k8s, rolled out by its checksum.
 helm template configuration-test "$chart" --set fullnameOverride=configuration-test > "$work/k8s.yaml"
 helm template configuration-test "$chart" --set fullnameOverride=configuration-test --set metrics.enabled=true \
-  > "$work/k8s-metrics.yaml"
+  --set metrics.port=9090 > "$work/k8s-metrics.yaml"
 python3 - "$work/k8s.yaml" "$work/k8s-metrics.yaml" <<'PY'
 import sys, yaml
 def load(path):
@@ -171,9 +171,30 @@ assert plain["server"] == {"shutdown": "graceful", "request": {"header": {"forwa
 assert plain["management"]["endpoint"]["shutdown"]["access"] == "none", plain
 assert plain["management"]["endpoints"]["web"]["exposure"]["include"] == \
     ["health", "info", "metrics", "prometheus", "shutdown"], plain
-assert "server" not in plain["management"], "management.server.port needs metrics.enabled"
-assert metrics["management"]["server"]["port"] == 8081, metrics
+# The Actuator never runs on the application port: 8081 without metrics.enabled, metrics.port with it (ADR-007).
+assert plain["management"]["server"]["port"] == 8081, plain
+assert metrics["management"]["server"]["port"] == 9090, metrics
+for pod, port in ((plain_pod, 8081), (metrics_pod, 9090)):
+    container = pod["spec"]["containers"][0]
+    ports = {p["name"]: p["containerPort"] for p in container["ports"]}
+    assert ports == {"http": 8080, "metrics": port}, ports
+    for probe in ("startupProbe", "livenessProbe", "readinessProbe"):
+        assert container[probe]["httpGet"]["port"] == "metrics", container[probe]
 checksum = lambda pod: pod["metadata"]["annotations"]["checksum/spring-k8s"]
 assert len(checksum(plain_pod)) == 64 and checksum(plain_pod) != checksum(metrics_pod), "checksum must follow the file"
 PY
+# Without metrics.enabled the Service has no management port.
+python3 - "$work/k8s.yaml" <<'PY'
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+service = next(d for d in docs if d["kind"] == "Service")
+assert [p["name"] for p in service["spec"]["ports"]] == ["http"], service["spec"]["ports"]
+PY
+# The management port must differ from the application port.
+for clash in "service.port=8081" "metrics.enabled=true,metrics.port=8080"; do
+  if helm template configuration-test "$chart" --set "${clash}" > /dev/null 2>&1; then
+    echo "Rendering must fail when the management port equals the application port (${clash})" >&2
+    exit 1
+  fi
+done
 echo "Default and mounted Secret configuration render successfully"

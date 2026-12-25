@@ -81,6 +81,18 @@ list. "k8s" comes first, so that the other profiles override it.
 {{- end }}
 
 {{/*
+Port of the Spring Boot Actuator (management.server.port): metrics.port with metrics.enabled, otherwise 8081. The
+Actuator never runs on the application port (ADR-007); the rendering fails if both ports are the same.
+*/}}
+{{- define "microservice.managementPort" -}}
+{{- $port := ternary (.Values.metrics.port | int) 8081 (.Values.metrics.enabled | default false) }}
+{{- if eq $port (.Values.service.port | int) }}
+{{- fail (printf "The management port %d must differ from service.port: the Actuator never runs on the application port" $port) }}
+{{- end }}
+{{- $port }}
+{{- end }}
+
+{{/*
 Secret store of the Bitwarden secrets: secrets.store, or the SecretStore "<fullname>-store" when it is empty.
 */}}
 {{- define "microservice.secretStoreRef" -}}

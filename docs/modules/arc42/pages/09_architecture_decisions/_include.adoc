@@ -6,3 +6,4 @@
 :adr-004: xref:arc42:page$09_architecture_decisions/004_secrets-read-only-from-bitwarden.adoc[&uparrow;ADR-004]
 :adr-005: xref:arc42:page$09_architecture_decisions/005_rendering-checks.adoc[&uparrow;ADR-005]
 :adr-006: xref:arc42:page$09_architecture_decisions/006_releases-with-release-please-and-oci.adoc[&uparrow;ADR-006]
+:adr-007: xref:arc42:page$09_architecture_decisions/007_actuator-on-management-port.adoc[&uparrow;ADR-007]

@@ -73,7 +73,9 @@ The file `application-k8s.yaml` holds the settings that every microservice needs
 
 * `server.shutdown: graceful`.
 * `server.request.header.forwarded.strategy: framework`, because the ingress sets `X-Forwarded-*`.
-* `management.server.port` from `metrics.port`, only with `metrics.enabled`.
+* `management.server.port`: always set, so that the Actuator never runs on the application port. It is
+  `metrics.port` with `metrics.enabled`, otherwise `8081`. The probes use this port. A management port equal to
+  `service.port` stops the rendering.
 * `management.endpoint.shutdown.access`: `unrestricted` with `serviceAccount.configurationWatcher.enabled`,
   otherwise `none`.
 * `management.endpoints.web.exposure.include`: `health`, `info`, `metrics`, `prometheus`, and `shutdown`.

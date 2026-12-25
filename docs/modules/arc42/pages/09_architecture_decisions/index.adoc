@@ -22,4 +22,6 @@ and changes them. Copy `_template.adoc` for a new ADR.
 | Rendering Checks for Every Option
 | {adr-006}
 | Releases with release-please as OCI Chart
+| {adr-007}
+| Actuator Only on the Management Port
 |===

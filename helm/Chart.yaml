@@ -22,6 +22,8 @@ description: |
   Version 4.0.0
   -------------
   BREAKING CHANGES
+  * The Spring Boot Actuator always runs on its own management port (metrics.port with metrics.enabled,
+    otherwise 8081), never on the application port; the probes use it.
   * SSO (sso.enabled) ships application-sso.yaml in the ExternalSecret "<fullname>-sso" (profile "sso") instead
     of the Secret "<fullname>-sso-config" with SSO_* environment variables; sso.secretKey is gone, and
     sso.clientId and sso.clientSecret are Bitwarden UUIDs.

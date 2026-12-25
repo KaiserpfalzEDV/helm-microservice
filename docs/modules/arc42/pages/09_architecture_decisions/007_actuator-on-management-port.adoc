@@ -1,0 +1,64 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+:adr-title: Actuator Only on the Management Port
+:adr-state: Accepted
+:adr-date: 2026-12-25
+:adr-expires: ./.
+:adr-author: klenkes74
+:adr-body: klenkes74
+:adr-seq: 007
+:adr-short: ADR-{adr-seq}
+= {adr-short} -- {adr-title}
+include::partial$config.adoc[]
+
+[cols="<.<8h,<.<12a", frame="topbot", grid="rows"]
+|===
+| ADR | {adr-short}
+| Title | {adr-title}
+| State | {adr-state}
+| Author | {adr-author}
+| Decision Body | {adr-body}
+| Valid from | {adr-date}
+| Expires | {adr-expires}
+|===
+
+This ADR decides on which port the Spring Boot Actuator runs.
+
+== Context
+
+The chart exposes the Actuator endpoints `health`, `info`, `metrics`, `prometheus`, and `shutdown`. With
+`metrics.enabled`, they ran on the management port `metrics.port`, and the ingress routed only selected paths to it.
+Without `metrics.enabled`, the chart set no `management.server.port`, so the Actuator ran on the application port.
+The ingress rule `path: /` then routed every exposed endpoint to the outside. The Ingress API cannot forbid a path,
+and a block in the ingress controller would still leave the endpoints open to every pod that reaches the Service.
+
+== Decision
+
+. The Actuator MUST NOT run on the application port. `application-k8s.yaml` always sets `management.server.port`
+  (`microservice.managementPort`).
+. The management port is `metrics.port` with `metrics.enabled`, otherwise `8081`.
+. The container always declares the port `metrics`, and the default probes use it.
+. `metrics.enabled` decides only whether the Service and the ServiceMonitor publish the management port and whether
+  the ingress routes Actuator paths to it.
+. A management port equal to `service.port` stops the rendering.
+
+== Consequences
+
+* No Actuator endpoint is reachable on the application port, neither through the ingress nor inside the cluster.
+* Clients that called `/actuator/*` on the application port must use the management port. This is a breaking change
+  of version 4.0.0.
+* The application needs no ingress-controller-specific rules to hide the Actuator.
+
+== Changelog
+
+The following table lists the changes of this ADR ({adr-001}).
+
+.Changes of ADR-007
+[cols="<.<1h,<.<4a", options="header", frame="topbot", grid="rows"]
+|===
+| Date | Change
+| 2026-12-25
+| Decision accepted.
+|===
+
+<<<

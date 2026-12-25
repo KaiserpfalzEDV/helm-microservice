@@ -12,6 +12,11 @@ Entries marked **Breaking** need an action before the upgrade.
 
 === Breaking Changes
 
+* The Spring Boot Actuator always runs on its own management port, never on the application port (ADR-007).
+  Without `metrics.enabled`, the port is `8081`; with it, `metrics.port`.
+  The probes use this port.
+  Clients that called `/actuator/*` on the application port, also through the ingress, must use the management
+  port or `metrics.enabled` with the ingress routes.
 * The `sso.secretKey`, the Secret `<fullname>-sso-config`, and the environment variables `SSO_*` (`envFrom` with the
   prefix `SSO_`) are gone.
   `sso.clientId` and `sso.clientSecret` are now UUIDs of Bitwarden secrets.

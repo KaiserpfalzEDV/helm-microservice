@@ -127,6 +127,9 @@ service:
   port: 8080
   containerPort: 8080
 
+# Spring Boot Actuator. It always runs on its own management port, never on the application port: metrics.port with
+# metrics.enabled, otherwise 8081. metrics.enabled adds the port to the Service and the ServiceMonitor; the ingress
+# then routes /actuator/health (with exposeMetrics also /actuator/prometheus and /actuator/metrics) to it.
 metrics:
   enabled: false
   exposeMetrics: false

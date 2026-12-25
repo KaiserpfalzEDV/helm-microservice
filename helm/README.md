@@ -133,7 +133,9 @@ microservice needs in Kubernetes:
 * `server.shutdown: graceful` and
   `server.request.header.forwarded.strategy: framework` (the ingress sets
   `X-Forwarded-*`).
-* `management.server.port` from `metrics.port`, only with `metrics.enabled`.
+* `management.server.port`: always set, so the Actuator never runs on the
+  application port; `metrics.port` with `metrics.enabled`, otherwise `8081`.
+  The probes use this port.
 * `management.endpoint.shutdown.access`: `unrestricted` with
   `serviceAccount.configurationWatcher.enabled`, otherwise `none`.
 * `management.endpoints.web.exposure.include`: `health`, `info`, `metrics`,
