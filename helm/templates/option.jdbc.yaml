@@ -21,8 +21,10 @@ spec:
   target:
     name: {{ $name }}
     creationPolicy: Owner
+    deletionPolicy: Retain
     template:
       engineVersion: v2
+      mergePolicy: Replace
       metadata:
         labels:
           {{- include "microservice.labels" . | nindent 10 }}
@@ -36,6 +38,9 @@ spec:
     {{- range list "host" "port" "dbname" "username" "password" }}
     - secretKey: {{ . }}
       remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
         key: {{ $secret }}
         property: {{ . }}
     {{- end }}

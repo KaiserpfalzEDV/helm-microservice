@@ -3,7 +3,7 @@ apiVersion: v2
 name: microservice
 icon: https://cdn.simpleicons.org/spring/6DB33F
 type: application
-version: 4.0.0-alpha.8
+version: 4.0.0-alpha.9
 home: https://github.com/KaiserpfalzEDV/helm-microservice
 sources:
   - https://github.com/KaiserpfalzEDV/helm-microservice
@@ -83,6 +83,12 @@ description: |
     alerts for a single instance) and this chart's alerts: connections against the pods and
     max_connections, long transactions, deadlocks, transaction id wraparound, and with
     postgres.backups.enabled backups and WAL archiving.
+
+  BUGFIXES
+  * Every ExternalSecret except "<fullname>-redis" renders the defaults of External Secrets
+    (target.deletionPolicy, target.template.mergePolicy, and the conversionStrategy, decodingStrategy,
+    and metadataPolicy of each remoteRef), so Argo CD no longer reports "<fullname>-jdbc" and
+    "<fullname>-messaging" as OutOfSync.
 
   Version 3.1.0
   -------------

@@ -129,8 +129,10 @@ spec:
   target:
     name: {{ $name }}
     creationPolicy: Owner
+    deletionPolicy: Retain
     template:
       engineVersion: v2
+      mergePolicy: Replace
       metadata:
         labels:
           {{- include "microservice.messaging.labels" . | nindent 10 }}
@@ -143,10 +145,16 @@ spec:
   data:
     - secretKey: username
       remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
         key: {{ printf "%s-user-credentials" $user }}
         property: username
     - secretKey: password
       remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
         key: {{ printf "%s-user-credentials" $user }}
         property: password
 {{- end }}

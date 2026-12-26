@@ -660,6 +660,13 @@ application.
 Upgrading an existing Redis renews its passwords; Redis restarts by itself and
 waits for the new Secret (with `redis.storage.enabled`).
 
+Every `ExternalSecret` except `<fullname>-redis` renders the defaults of
+External Secrets: `target.deletionPolicy`, `target.template.mergePolicy`, and
+the `conversionStrategy`, `decodingStrategy`, and `metadataPolicy` of each
+`remoteRef`. Argo CD no longer reports `<fullname>-jdbc` and
+`<fullname>-messaging` as `OutOfSync`. The text of `<fullname>-redis` feeds
+its `config-hash`, so it stays unchanged to keep the Redis passwords.
+
 ### Version 3.0.0-alpha.6
 
 Set `postgres.injectEnvironment: false` to keep the PostgreSQL cluster enabled

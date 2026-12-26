@@ -128,8 +128,10 @@ spec:
   target:
     name: {{ $name }}
     creationPolicy: Owner
+    deletionPolicy: Retain
     template:
       engineVersion: v2
+      mergePolicy: Replace
       metadata:
         labels:
           {{- include "microservice.labels" $root | nindent 10 }}
