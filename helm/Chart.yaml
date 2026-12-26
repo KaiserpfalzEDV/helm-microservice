@@ -3,7 +3,7 @@ apiVersion: v2
 name: microservice
 icon: https://cdn.simpleicons.org/spring/6DB33F
 type: application
-version: 4.0.0-alpha.9
+version: 4.0.0
 home: https://github.com/KaiserpfalzEDV/helm-microservice
 sources:
   - https://github.com/KaiserpfalzEDV/helm-microservice
@@ -106,13 +106,13 @@ description: |
   * Added support for external secret operator.
   * Added support for postgres cloud native operator.
   * Added support service monitors with prometheus operator.
-  
+
   BREAKING CHANGES
   * Remove support for rabbitmq and bitnami postgresql helm charts.
 
 dependencies:
-- name: cluster
-  alias: postgres
-  condition: postgres.enabled
-  version: 0.9.0
-  repository: https://cloudnative-pg.io/charts/
+  - name: cluster
+    alias: postgres
+    condition: postgres.enabled
+    version: 0.9.0
+    repository: https://cloudnative-pg.io/charts/
