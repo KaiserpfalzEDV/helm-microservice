@@ -649,15 +649,16 @@ Breaking: the `NetworkPolicy` `<fullname>-postgres` admits only the
 application, the db-update job, the operator, and Prometheus. Add every other
 client of the database to `cnpg.networkPolicy.extraClients` before upgrading.
 
-Upgrading an existing Redis renews its passwords; Redis restarts by itself and
-waits for the new Secret (with `redis.storage.enabled`).
-
-### Version 3.1.0-alpha.2
-
 Optional Redis session store, see [Redis session store](#redis-session-store).
 
 The NetworkPolicy of the Configuration Watcher is documented as it behaves: the
 management port is open for public health checks, not limited to the watcher.
+
+Optional one-time database update job (`dbUpdate`) for the rollout of an
+application.
+
+Upgrading an existing Redis renews its passwords; Redis restarts by itself and
+waits for the new Secret (with `redis.storage.enabled`).
 
 ### Version 3.0.0-alpha.6
 
