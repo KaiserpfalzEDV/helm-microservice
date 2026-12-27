@@ -17,8 +17,7 @@ The chart creates these resources:
 * The `User` `<messaging.user.name>` (default `<fullname>`).
   The operator generates its credentials into the Secret `<user>-user-credentials` (keys `username` and `password`).
 * The `Permission` with `configure: "^$"`.
-  `write` and `read` are restricted to `^<messaging.prefix>\..*`; with subscriptions, `read` also covers their source
-  exchanges.
+  `write` and `read` are restricted to `^<messaging.prefix>\..*`.
   The default prefix is `<fullname>`, regex-escaped.
   Override the permissions with `messaging.permissions.write` and `messaging.permissions.read`.
   The application declares nothing.
@@ -113,13 +112,18 @@ Write a delay as numbers with the units `ms`, `s`, `m`, `h`, and `d`, for exampl
 Retention of the stream (`x-max-age`).
 Use a number and one unit of `Y`, `M`, `D`, `h`, `m`, or `s`.
 
+| `prefetch`
+| `100`
+| `broadcast` only.
+Prefetch of the consumer, which a stream needs over AMQP 0-9-1.
+
 | `queueArguments`
 | `{}`
 | Arguments that replace the arguments the chart sets on the queue.
 |===
 
 The rendering fails with a message that names the value for a missing `name`, `exchange`, or `routingKeys`, an unknown
-`delivery`, a duplicate `name`, `deadLetter`, `retry`, or `maxAge` on the wrong `delivery`, a `retry` without `deadLetter`,
+`delivery`, a duplicate `name`, `deadLetter`, `retry`, `maxAge`, or `prefetch` on the wrong `delivery`, a `retry` without `deadLetter`,
 an invalid delay, and a `messaging.queues` or `messaging.exchanges` entry that has the name of a resource of the
 subscription.
 
@@ -160,22 +164,22 @@ a low message rate.
 Every replica reads the stream from its end when it starts, so a replica sees the events published after its start.
 {rabbitmq-streams}
 
-Streams use the RabbitMQ stream protocol.
-The broker needs the plugin `rabbitmq_stream` and the port `5552` on the service.
-The application reads host and port from `spring.rabbitmq.stream.host` and `spring.rabbitmq.stream.port`, set from
-`messaging.stream.host` (default `messaging.host`) and `messaging.stream.port` (default `5552`).
-User, password, and virtual host come from `spring.rabbitmq`.
+The application consumes the stream over AMQP 0-9-1, like a normal queue.
+This needs no plugin, only a prefetch, because a stream requires acknowledgements.
+The chart writes the prefetch (`prefetch`, default `100`) and `requeue-rejected: false` for the consumer.
+The start position is the consumer argument `x-stream-offset`.
+Without it, a replica starts at the end of the stream (`next`).
+The chart sets no offset, because the binder has no property for consumer arguments.
+An application that needs another start, for example a replay window, sets the argument in a
+`ListenerContainerCustomizer` of its own code.
+{rabbitmq-streams}
 
 === Permissions
 
-The `read` permission becomes `^(<prefix>\..*|<exchange 1>|<exchange 2>)$`, with every source exchange regex-escaped
-once, for example `^(torg-codex\..*|dcis\.events)$`.
-Source exchanges below the prefix are already covered.
-The `write` permission and `configure: "^$"` stay as they are.
-`messaging.permissions.read` and `messaging.permissions.write` still win.
-The application does not need the read permission for the source exchange to consume, because the operator creates the
-bindings.
-The permission lets a client of the application bind its queues itself.
+The `Permission` stays as it is without subscriptions: `configure: "^$"`, and `write` and `read` on `^<prefix>\..*`.
+The application consumes from its own queues and writes to its own retry exchange, which the prefix covers.
+It needs no permission on the source exchange, because the operator creates the bindings with its own administrator.
+Use `messaging.permissions.read` and `messaging.permissions.write` to override the permissions.
 {rabbitmq-access-control}
 
 === Application Configuration
@@ -205,11 +209,11 @@ For each subscription, `application-messaging.yaml` contains these properties.
 | `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.auto-bind-dlq`
 | `false`
 
-| `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.container-type`
-| `stream`, for `broadcast` only
+| `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.prefetch`
+| `prefetch` (default `100`), for `broadcast` only
 
-| `spring.rabbitmq.stream.host`, `spring.rabbitmq.stream.port`
-| For `broadcast` only, see above
+| `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.requeue-rejected`
+| `false`, for `broadcast` only
 
 | `torg.events.subscriptions.<name>.exchange`, `.delivery`, `.queue`, `.routing-keys`
 | The values of the subscription
@@ -312,7 +316,6 @@ The chart does not create these prerequisites:
 * The virtual host (`messaging.vhost`).
   The value is required, and the rendering fails when it is empty.
 * The onboarding of the namespace in the annotation `rabbitmq.com/topology-allowed-namespaces` of the broker.
-* For subscriptions with `delivery: broadcast`: the plugin `rabbitmq_stream` and the stream port `5552` of the broker.
 * For the source exchange of a subscription: the exchange of the publisher.
   The `Binding` fails until the exchange exists.
 

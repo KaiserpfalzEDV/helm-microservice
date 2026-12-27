@@ -5,7 +5,7 @@
 {{- $_ := include "microservice.messaging.validateSubscriptions" . }}
 {{- $permissions := default dict .Values.messaging.permissions }}
 {{- $write := default (printf "^%s\\..*" ($prefix | regexQuoteMeta)) $permissions.write }}
-{{- $read := default (include "microservice.messaging.readPermission" .) $permissions.read }}
+{{- $read := default (printf "^%s\\..*" ($prefix | regexQuoteMeta)) $permissions.read }}
 ---
 # The operator generates the credentials into the Secret <user>-user-credentials (keys username and password).
 # noinspection KubernetesUnknownResourcesInspection
@@ -20,8 +20,8 @@ spec:
   rabbitmqClusterReference:
     {{- toYaml .Values.messaging.rabbitmqClusterReference | nindent 4 }}
 ---
-# The application declares nothing (configure "^$"); it publishes and consumes below its own prefix only, and reads
-# (binds from) the source exchanges of its subscriptions.
+# The application declares nothing (configure "^$"); it publishes and consumes below its own prefix only. The operator
+# creates the bindings, so the application needs no read permission on the source exchanges of its subscriptions.
 # noinspection KubernetesUnknownResourcesInspection
 kind: Permission
 # noinspection KubernetesUnknownResourcesInspection

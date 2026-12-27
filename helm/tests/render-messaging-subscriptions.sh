@@ -69,10 +69,9 @@ def spec(kind, name):
 cluster = {"name": "rabbitmq", "namespace": "messaging"}
 ignored = ("rabbitmqClusterReference", "vhost", "durable", "autoDelete")
 
-# Permission: the own prefix and the foreign source exchange; the own exchange is covered by the prefix.
+# Permission: least privilege, the prefix only; the operator creates the bindings of the source exchange.
 permission = spec("Permission", "sub-test")["permissions"]
-assert permission == {"configure": "^$", "write": "^torg-codex\\..*",
-                      "read": "^(torg-codex\\..*|dcis\\.events)$"}, permission
+assert permission == {"configure": "^$", "write": "^torg-codex\\..*", "read": "^torg-codex\\..*"}, permission
 
 # Group: quorum queue with dead lettering through the default exchange.
 main = spec("Queue", "sub-test-torg-codex-dcis-events")
@@ -137,7 +136,7 @@ import json, os, re, yaml
 content = os.environ["SECRET"]
 content = re.sub(r"\{\{ \.(\w+) \| toJson \}\}", lambda m: json.dumps(m.group(1)), content)
 config = yaml.safe_load(content)
-assert config["spring"]["rabbitmq"]["stream"] == {"host": "rabbitmq.messaging.svc", "port": 5552}, config
+assert "stream" not in config["spring"]["rabbitmq"], config
 stream = config["spring"]["cloud"]["stream"]
 assert stream["bindings"] == {
     "dcis-events-in-0": {"destination": "dcis.events", "group": "torg-codex.dcis-events"},
@@ -145,7 +144,7 @@ assert stream["bindings"] == {
 common = {"declare-exchange": False, "bind-queue": False, "queue-name-group-only": True, "auto-bind-dlq": False}
 assert stream["rabbit"]["bindings"] == {
     "dcis-events-in-0": {"consumer": common},
-    "cluster-events-in-0": {"consumer": {**common, "container-type": "stream"}}}, stream
+    "cluster-events-in-0": {"consumer": {**common, "prefetch": 100, "requeue-rejected": False}}}, stream
 subs = config["torg"]["events"]["subscriptions"]
 assert subs["dcis-events"] == {
     "exchange": "dcis.events", "delivery": "group", "queue": "torg-codex.dcis-events",
@@ -204,6 +203,11 @@ messaging:
       retry:
         enabled: false
       routingKeys: ["dcis.#"]
+    - name: fan
+      exchange: dcis.events
+      delivery: broadcast
+      prefetch: 20
+      routingKeys: ["dcis.#"]
     - name: quick
       exchange: dcis.events
       retry:
@@ -220,7 +224,7 @@ docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
 queues = {d["metadata"]["name"]: d["spec"] for d in docs if d["kind"] == "Queue"}
 assert sorted(queues) == sorted([
     "sub-test-torg-codex-plain", "sub-test-torg-codex-norretry", "sub-test-torg-codex-norretry-dlq",
-    "sub-test-torg-codex-quick", "sub-test-torg-codex-quick-dlq",
+    "sub-test-torg-codex-fan", "sub-test-torg-codex-quick", "sub-test-torg-codex-quick-dlq",
     "sub-test-torg-codex-quick-retry-1", "sub-test-torg-codex-quick-retry-2", "sub-test-torg-codex-quick-retry-3"]), sorted(queues)
 assert "arguments" not in queues["sub-test-torg-codex-plain"], queues["sub-test-torg-codex-plain"]
 assert queues["sub-test-torg-codex-norretry"]["arguments"]["x-dead-letter-routing-key"] == "torg-codex.norretry.dlq"
@@ -240,8 +244,8 @@ assert retried["expr"].strip().endswith("retry\\.(2|3)`}) > 0"), retried["expr"]
 dropped = next(r for r in rule["spec"]["groups"][0]["rules"] if r["alert"] == "MessagingDeadLetterDropped")
 assert dropped["labels"]["severity"] == "warning", dropped
 PY
-# Only broadcast subscriptions need the stream endpoint; the dead-letter and retry settings follow the subscription.
-python3 - "$work/options.yaml" <<'PY' || fail "Group subscriptions need no stream endpoint"
+# The dead-letter, retry, and prefetch settings follow the subscription; group consumers get no stream settings.
+python3 - "$work/options.yaml" <<'PY' || fail "The application configuration of the options differs from the expectation"
 import json, re, sys, yaml
 docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
 es = next(d for d in docs if d["kind"] == "ExternalSecret" and d["metadata"]["name"] == "sub-test-messaging")
@@ -249,6 +253,9 @@ content = es["spec"]["target"]["template"]["data"]["application-messaging.yaml"]
 content = re.sub(r"\{\{ \.(\w+) \| toJson \}\}", lambda m: json.dumps(m.group(1)), content)
 config = yaml.safe_load(content)
 assert "stream" not in config["spring"]["rabbitmq"], config
+consumers = config["spring"]["cloud"]["stream"]["rabbit"]["bindings"]
+assert "prefetch" not in consumers["plain-in-0"]["consumer"], consumers
+assert consumers["fan-in-0"]["consumer"]["prefetch"] == 20, consumers
 subs = config["torg"]["events"]["subscriptions"]
 assert "dead-letter-queue" not in subs["plain"] and "retry" not in subs["plain"], subs["plain"]
 assert subs["norretry"]["retry"] == {"enabled": False} and subs["norretry"]["dead-letter-queue"] == "torg-codex.norretry.dlq", subs
@@ -290,6 +297,13 @@ reject 'maxAge "ten" must be a number' \
   --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
   --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].delivery=broadcast' \
   --set 'messaging.subscriptions[0].maxAge=ten'
+reject 'prefetch is only for delivery broadcast' \
+  --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
+  --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].prefetch=10'
+reject 'prefetch 0 must be a positive number' \
+  --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
+  --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].delivery=broadcast' \
+  --set 'messaging.subscriptions[0].prefetch=0'
 reject 'is used twice' \
   --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
   --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[1].name=a' \

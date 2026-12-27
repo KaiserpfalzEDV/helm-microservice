@@ -76,8 +76,7 @@ See xref:configuration/spring-configuration-files.adoc#secret-reader[].
 * Init containers (`initContainers`), data images (`dataImages`), and `dbUpdate.command` and `dbUpdate.args`, see
   xref:configuration/data-images.adoc[].
 * Optional RabbitMQ messaging, see xref:configuration/messaging.adoc[].
-* RabbitMQ subscriptions (`messaging.subscriptions`): queues, bindings, dead-letter and retry queues, the read
-  permission for the source exchange, and the Spring Cloud Stream configuration of an application that consumes events
+* RabbitMQ subscriptions (`messaging.subscriptions`): queues, bindings, dead-letter and retry queues, and the Spring Cloud Stream configuration of an application that consumes events
   of an exchange.
   See xref:configuration/messaging.adoc#subscriptions[].
 

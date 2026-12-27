@@ -115,7 +115,7 @@ unless retry.enabled is false. Default delays: 5s, 26s, 2m15s, 11m35s, and 1h. C
 
 {{/*
 Stops the rendering with a message that names the value when messaging.subscriptions is invalid: a missing or malformed
-name, exchange, or routingKeys, an unknown delivery, deadLetter or maxAge on the wrong delivery, a malformed maxAge, a
+name, exchange, or routingKeys, an unknown delivery, deadLetter, maxAge, or prefetch on the wrong delivery, a malformed maxAge, a
 duplicate name, a retry that does not fit the subscription or has no valid delay, or a queue or exchange of
 messaging.queues and messaging.exchanges with the name of a queue or exchange that the subscription creates itself.
 */}}
@@ -139,6 +139,8 @@ messaging.queues and messaging.exchanges with the name of a queue or exchange th
 {{- if not (has $delivery (list "group" "broadcast")) }}{{ fail (printf "%s.delivery %q is unknown: use group or broadcast (subscription %q)" $at $delivery $sub.name) }}{{ end -}}
 {{- if and (eq $delivery "broadcast") (hasKey $sub "deadLetter") $sub.deadLetter }}{{ fail (printf "%s.deadLetter is not possible with delivery broadcast: a stream has no dead-lettering (subscription %q)" $at $sub.name) }}{{ end -}}
 {{- if and (eq $delivery "group") (hasKey $sub "maxAge") }}{{ fail (printf "%s.maxAge is only for delivery broadcast (subscription %q)" $at $sub.name) }}{{ end -}}
+{{- if and (eq $delivery "group") (hasKey $sub "prefetch") }}{{ fail (printf "%s.prefetch is only for delivery broadcast (subscription %q)" $at $sub.name) }}{{ end -}}
+{{- if and (hasKey $sub "prefetch") (not (and (or (kindIs "int64" $sub.prefetch) (kindIs "float64" $sub.prefetch)) (gt (int64 $sub.prefetch) (int64 0)))) }}{{ fail (printf "%s.prefetch %v must be a positive number (subscription %q)" $at $sub.prefetch $sub.name) }}{{ end -}}
 {{- if and (hasKey $sub "maxAge") (not (regexMatch "^[0-9]+[YMDhms]$" (toString $sub.maxAge))) }}{{ fail (printf "%s.maxAge %q must be a number and one unit of Y, M, D, h, m, or s, e.g. 10m (subscription %q)" $at $sub.maxAge $sub.name) }}{{ end -}}
 {{- $queue := include "microservice.messaging.subscriptionQueue" (dict "root" $ "name" $sub.name) -}}
 {{- if or (hasKey $queues $queue) (hasKey $queues (printf "%s.dlq" $queue)) }}{{ fail (printf "messaging.queues declares %q, which the subscription %q creates itself" $queue $sub.name) }}{{ end -}}
@@ -154,26 +156,6 @@ messaging.queues and messaging.exchanges with the name of a queue or exchange th
 {{- end -}}
 {{- end -}}
 {{- if or (hasKey $exchanges (printf "%s.retry" $queue)) (hasKey $queues (printf "%s.retry.1" $queue)) }}{{ fail (printf "messaging.exchanges or messaging.queues declares a retry resource of the subscription %q, which the chart creates itself" $sub.name) }}{{ end -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-Read permission of the application: its own prefix and, with subscriptions, the source exchanges of the subscriptions
-(without those below the prefix). Without subscriptions it is the plain prefix expression.
-*/}}
-{{- define "microservice.messaging.readPermission" -}}
-{{- $prefix := include "microservice.messaging.prefix" . -}}
-{{- $own := printf "%s\\..*" ($prefix | regexQuoteMeta) -}}
-{{- $exchanges := list -}}
-{{- range .Values.messaging.subscriptions -}}
-{{- if not (or (hasPrefix (printf "%s." $prefix) .exchange) (has .exchange $exchanges)) }}{{- $exchanges = append $exchanges .exchange }}{{- end -}}
-{{- end -}}
-{{- if $exchanges -}}
-{{- $quoted := list -}}
-{{- range $exchanges }}{{- $quoted = append $quoted (regexQuoteMeta .) }}{{- end -}}
-{{- printf "^(%s|%s)$" $own (join "|" $quoted) -}}
-{{- else -}}
-{{- printf "^%s" $own -}}
 {{- end -}}
 {{- end }}
 
@@ -213,15 +195,6 @@ spring:
 {{- $subscriptions := default (list) .Values.messaging.subscriptions }}
 {{- if $subscriptions }}
 {{- $prefix := include "microservice.messaging.prefix" . }}
-{{- $stream := default dict .Values.messaging.stream }}
-{{- $broadcast := false }}
-{{- range $subscriptions }}{{- if eq (default "group" .delivery) "broadcast" }}{{- $broadcast = true }}{{- end }}{{- end }}
-{{- if $broadcast }}
-{{- /* Streams use the RabbitMQ stream protocol; user, password, and virtual host fall back to spring.rabbitmq. */}}
-    stream:
-      host: {{ default .Values.messaging.host $stream.host }}
-      port: {{ default 5552 $stream.port }}
-{{- end }}
   cloud:
     stream:
       bindings:
@@ -241,7 +214,8 @@ spring:
               queue-name-group-only: true
               auto-bind-dlq: false
 {{- if eq (default "group" .delivery) "broadcast" }}
-              container-type: stream
+              prefetch: {{ default 100 .prefetch }}
+              requeue-rejected: false
 {{- end }}
 {{- end }}
 torg:

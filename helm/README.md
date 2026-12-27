@@ -438,9 +438,8 @@ operator's Secret.
 
 Central prerequisites, not created by the chart: the vhost (`messaging.vhost`,
 required; rendering fails when empty), the onboarding of the namespace in the
-annotation `rabbitmq.com/topology-allowed-namespaces` of the broker, the
-source exchanges of subscriptions (created by their publishers), and for
-`delivery: broadcast` the plugin `rabbitmq_stream` with port 5552.
+annotation `rabbitmq.com/topology-allowed-namespaces` of the broker, and the
+source exchanges of subscriptions (created by their publishers).
 
 ### Subscriptions
 
@@ -451,7 +450,8 @@ required) renders:
 
 * `Queue` `<prefix>.<name>`: `delivery: group` (default) a quorum queue whose
   replicas compete; `delivery: broadcast` a stream queue (`x-max-age` from
-  `maxAge`, default `1h`; segments of 10 MB) that every replica reads in full.
+  `maxAge`, default `1h`; segments of 10 MB) that every replica reads in full,
+  over AMQP 0-9-1 without a plugin.
 * One `Binding` per routing key from `exchange` to the queue.
 * With `group` and `deadLetter` (default `true`): the queue `<prefix>.<name>.dlq`
   and the arguments `x-dead-letter-exchange: ""` and
@@ -465,15 +465,15 @@ required) renders:
   `<prefix>.<name>`. The application publishes to the retry exchange with the
   routing key `<prefix>.<name>.retry.<n>`; publishing through the default
   exchange would need write permission on `amq.default`, that is on every queue.
-* The read permission becomes `^(<prefix>\..*|<exchange>)$` (escaped);
-  `messaging.permissions.read` and `.write` still win.
+* The permission stays on the prefix: the operator creates the bindings, so the
+  application needs no read permission on the source exchange.
+  `messaging.permissions.read` and `.write` still override it.
 * In `application-messaging.yaml`, per subscription:
   `spring.cloud.stream.bindings.<name>-in-0.destination` (the exchange) and
   `.group` (the queue name `<prefix>.<name>`), the RabbitMQ binder consumer
   settings `declare-exchange: false`, `bind-queue: false`,
   `queue-name-group-only: true`, `auto-bind-dlq: false`, and for `broadcast`
-  `container-type: stream` with `spring.rabbitmq.stream.host` and `.port`
-  (`messaging.stream.host`, `messaging.stream.port`, default 5552); and
+  `prefetch` (default 100) and `requeue-rejected: false`; and
   `torg.events.subscriptions.<name>.exchange`, `.delivery`, `.queue`,
   `.routing-keys`, with `deadLetter` also `.dead-letter-queue` and
   `.retry.enabled`, `.retry.exchange`, `.retry.queue-prefix`, and
@@ -505,7 +505,7 @@ messaging:
 ```
 
 Rendering fails for a missing or invalid `name`, `exchange`, or `routingKeys`,
-an unknown `delivery`, a duplicate `name`, `deadLetter`, `retry`, or `maxAge`
+an unknown `delivery`, a duplicate `name`, `deadLetter`, `retry`, `maxAge`, or `prefetch`
 on the wrong `delivery`, an invalid delay, and a clash with `queues` or
 `exchanges`. The full description is in
 `docs/modules/ROOT/pages/configuration/messaging.adoc`. Sources: Spring Cloud
