@@ -52,7 +52,9 @@ render "$work/v2.yaml" --set redis.enabled=true --set version=2.0.0
 
 # Resources named <fullname>-redis with the session-store component.
 for kind in Redis Password ExternalSecret; do
-  doc "$work/v1.yaml" "$kind" redis-test-redis | grep -q 'app.kubernetes.io/component: session-store' \
+  # grep reads a variable, not a pipe: "grep -q" exits at the first match and a pipe would end with SIGPIPE.
+  resource="$(doc "$work/v1.yaml" "$kind" redis-test-redis)"
+  grep -q 'app.kubernetes.io/component: session-store' <<< "$resource" \
     || fail "Missing $kind redis-test-redis with app.kubernetes.io/component: session-store"
 done
 
@@ -119,7 +121,8 @@ for p in "$policy" "$plain_policy"; do
       || fail "Application pods lack the label '$label' the NetworkPolicy admits"
   done
   # The first rule (the application pods) admits the Redis port only.
-  awk '/- from:/ { n++ } n == 1' <<< "$p" | grep -qxF '          port: 6379' \
+  first_rule="$(awk '/- from:/ { n++ } n == 1' <<< "$p")"
+  grep -qxF '          port: 6379' <<< "$first_rule" \
     || fail "The application rule must admit the Redis port"
   test "$(awk '/- from:/ { n++ } n == 1' <<< "$p" | grep -c 'port:')" -eq 1 \
     || fail "The application rule must admit exactly one port"
@@ -147,8 +150,8 @@ fi
 grep -qxF '          port: 9121' <<< "$monitoring_rule" || fail "The exporter rule must admit the exporter port"
 test "$(grep -c 'port:' <<< "$monitoring_rule")" -eq 1 || fail "The exporter rule must admit exactly one port"
 render "$work/othermonitoring.yaml" --set redis.enabled=true --set monitor.namespace=observability
-doc "$work/othermonitoring.yaml" NetworkPolicy redis-test-redis \
-  | grep -qxF '              kubernetes.io/metadata.name: observability' \
+othermonitoring_policy="$(doc "$work/othermonitoring.yaml" NetworkPolicy redis-test-redis)"
+grep -qxF '              kubernetes.io/metadata.name: observability' <<< "$othermonitoring_policy" \
   || fail "The exporter rule must follow monitor.namespace"
 
 # Exporter: own ACL user without keys, own generated password, sidecar reading only that password.
@@ -160,7 +163,8 @@ grep -qxF '          name: redis-test-redis-exporter' "$externalsecret" \
   || fail "ExternalSecret must use the exporter's Password generator"
 grep -qxF '            target: "exporter_password"' "$externalsecret" \
   || fail "ExternalSecret must rename the exporter's generated password"
-doc "$work/v1.yaml" Password redis-test-redis-exporter | grep -q 'app.kubernetes.io/component: session-store' \
+exporter_password="$(doc "$work/v1.yaml" Password redis-test-redis-exporter)"
+grep -q 'app.kubernetes.io/component: session-store' <<< "$exporter_password" \
   || fail "Missing Password redis-test-redis-exporter"
 doc "$work/v2.yaml" Password redis-test-redis-exporter > "$work/exporter-v2.yaml"
 diff -q <(doc "$work/v1.yaml" Password redis-test-redis-exporter) "$work/exporter-v2.yaml" > /dev/null \
@@ -170,7 +174,8 @@ for expected in 'redisExporter:' 'image: "quay.io/opstree/redis-exporter:v1.89.0
   'name: REDIS_EXPORTER_DISABLE_SCRAPE_ENDPOINT'; do
   grep -qF "$expected" "$redis" || fail "Redis exporter lacks '$expected'"
 done
-grep -A1 'name: REDIS_EXPORTER_DISABLE_SCRAPE_ENDPOINT' "$redis" | grep -qxF '        value: "true"' \
+scrape_disabled="$(grep -A1 'name: REDIS_EXPORTER_DISABLE_SCRAPE_ENDPOINT' "$redis" || true)"
+grep -qxF '        value: "true"' <<< "$scrape_disabled" \
   || fail "The exporter's /scrape endpoint must be disabled"
 if grep -q 'application-redis.yaml' "$redis"; then
   fail "The Redis pod must not get the application's password"
@@ -246,13 +251,15 @@ done
 grep -qxF '    additionalRedisConfig: redis-test-redis-config' "$redis" \
   || fail "Redis must include the additional configuration"
 render "$work/nomax.yaml" --set redis.enabled=true --set redis.maxMemory=
-if doc "$work/nomax.yaml" ConfigMap redis-test-redis-config | grep -q 'maxmemory '; then
+nomax_config="$(doc "$work/nomax.yaml" ConfigMap redis-test-redis-config)"
+if grep -q 'maxmemory ' <<< "$nomax_config"; then
   fail "An empty redis.maxMemory must not set maxmemory"
 fi
 
 # The exporter's ACL user gets neither SLOWLOG GET (command arguments such as session ids) nor CONFIG GET.
 for refused in 'config|get' 'slowlog|get'; do
-  if grep 'user redis-test-exporter ' "$externalsecret" | grep -qF "+$refused"; then
+  exporter_acl="$(grep 'user redis-test-exporter ' "$externalsecret" || true)"
+  if grep -qF "+$refused" <<< "$exporter_acl"; then
     fail "The exporter's ACL user must not run '$refused'"
   fi
 done
