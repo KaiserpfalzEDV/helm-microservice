@@ -60,6 +60,12 @@ description: |
     as Messaging Topology Operator resources for the shared broker, the generated credentials
     "<user>-user-credentials" and application-messaging.yaml in the ConfigMap "<fullname>-messaging",
     activated in the application with the Spring profile "messaging" (combinable with "redis").
+  * RabbitMQ subscriptions (messaging.subscriptions): per entry the queue "<prefix>.<name>" (quorum for
+    delivery group, stream for broadcast), one Binding per routing key from the source exchange, with group
+    and deadLetter the dead-letter queue "<prefix>.<name>.dlq", with retry the retry exchange and the retry
+    queues "<prefix>.<name>.retry.<n>" (one per delay), the read permission for the source exchange, the
+    Spring Cloud Stream and torg.events.subscriptions.<name> properties in application-messaging.yaml, and
+    with monitor.enabled the PrometheusRule "<fullname>-messaging".
   * The Redis session store (redis.enabled) gets the NetworkPolicy "<fullname>-redis": only the
     application pods of the release reach Redis, on TCP port 6379, and the Redis pod has no egress.
   * Redis metrics (redis.exporter.enabled, default true): redis_exporter sidecar on port 9121 with

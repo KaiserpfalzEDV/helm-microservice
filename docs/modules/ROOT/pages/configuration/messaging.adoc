@@ -17,12 +17,14 @@ The chart creates these resources:
 * The `User` `<messaging.user.name>` (default `<fullname>`).
   The operator generates its credentials into the Secret `<user>-user-credentials` (keys `username` and `password`).
 * The `Permission` with `configure: "^$"`.
-  `write` and `read` are restricted to `^<messaging.prefix>\..*`.
+  `write` and `read` are restricted to `^<messaging.prefix>\..*`; with subscriptions, `read` also covers their source
+  exchanges.
   The default prefix is `<fullname>`, regex-escaped.
   Override the permissions with `messaging.permissions.write` and `messaging.permissions.read`.
   The application declares nothing.
 * An `Exchange`, a `Queue`, and a `Binding` for every entry of `messaging.exchanges`, `messaging.queues`, and
   `messaging.bindings`.
+* The queues, bindings, and permissions of every entry of `messaging.subscriptions`, see <<subscriptions>>.
 * The `Secret` `<fullname>-messaging`, which an `ExternalSecret` generates from the Secret of the operator.
   It holds `application-messaging.yaml` with host, port, virtual host, `dynamic: false`, user name, and password.
   The chart labels it for the {gloss_configuration-watcher}.
@@ -54,6 +56,255 @@ The application never mounts the Secret of the operator.
 The operator owns its Secret `<user>-user-credentials`, and this Secret carries no Configuration Watcher label.
 After a credentials rotation, restart the application by hand.
 
+[[subscriptions, Subscriptions]]
+== Subscriptions
+
+A subscription lets the application consume the events of an exchange, usually the `<system>.events` exchange of
+another application.
+The chart creates everything on the broker, so the application declares nothing.
+Routing keys follow `<system>.<area>.<event>`, for example `dcis.mission.created`.
+Each subscription is one entry of `messaging.subscriptions`:
+
+[cols="<.<3,<.<2,<.<7a",options="header",frame="topbot",grid="rows"]
+|===
+| Value | Default | Meaning
+
+| `name`
+| required
+| Logical name: lowercase letters, digits, and dashes.
+It is the Spring Cloud Stream binding `<name>-in-0`, the key `torg.events.subscriptions.<name>`, and the queue
+`<prefix>.<name>`.
+
+| `exchange`
+| required
+| Source exchange.
+It may belong to another application.
+The chart does not create it: the publisher creates it.
+List an exchange of this application in `messaging.exchanges`.
+
+| `routingKeys`
+| required
+| At least one AMQP topic pattern.
+The chart creates one `Binding` for each pattern.
+
+| `delivery`
+| `group`
+| `group`: one quorum queue for the application, and all replicas compete for the messages.
+`broadcast`: one stream queue, and every replica reads all messages.
+
+| `deadLetter`
+| `true`
+| `group` only.
+Creates the dead-letter queue `<prefix>.<name>.dlq`.
+
+| `retry.enabled`
+| `true`
+| `group` with `deadLetter` only.
+Creates the retry exchange and the retry queues.
+
+| `retry.delays`
+| `5s`, `26s`, `2m15s`, `11m35s`, `1h`
+| One retry queue for each delay.
+Write a delay as numbers with the units `ms`, `s`, `m`, `h`, and `d`, for example `2m15s`.
+
+| `maxAge`
+| `1h`
+| `broadcast` only.
+Retention of the stream (`x-max-age`).
+Use a number and one unit of `Y`, `M`, `D`, `h`, `m`, or `s`.
+
+| `queueArguments`
+| `{}`
+| Arguments that replace the arguments the chart sets on the queue.
+|===
+
+The rendering fails with a message that names the value for a missing `name`, `exchange`, or `routingKeys`, an unknown
+`delivery`, a duplicate `name`, `deadLetter`, `retry`, or `maxAge` on the wrong `delivery`, a `retry` without `deadLetter`,
+an invalid delay, and a `messaging.queues` or `messaging.exchanges` entry that has the name of a resource of the
+subscription.
+
+=== Group Delivery
+
+The `Queue` `<prefix>.<name>` has the type `quorum`, because only quorum queues are replicated on the three nodes of the
+broker.
+The message limit and the redelivery follow the defaults of RabbitMQ.
+A message that the application rejects goes to the dead-letter queue `<prefix>.<name>.dlq`.
+The queue arguments `x-dead-letter-exchange: ""` and `x-dead-letter-routing-key: <prefix>.<name>.dlq` use the default
+exchange of the broker.
+Dead-lettering is a task of the broker and needs no permission of the application, so the chart needs no extra
+exchange for it.
+
+With `retry.enabled`, a component of the application reads the dead-letter queue and republishes each message to the
+retry exchange `<prefix>.<name>.retry` (type `direct`) with the routing key `<prefix>.<name>.retry.<n>`, where `<n>`
+counts the attempts from one.
+Each retry queue `<prefix>.<name>.retry.<n>` is a quorum queue without consumers.
+It has `x-message-ttl` (the delay in milliseconds) and dead-letters through the default exchange with the routing key
+`<prefix>.<name>` back to the main queue.
+A message waits for its delay and then returns.
+After the last delay, the component logs the message as an error and drops it.
+Quorum queues support the message TTL and dead-lettering since RabbitMQ 3.10.
+{rabbitmq-quorum-queues}
+
+The application publishes to the retry exchange and not to the default exchange, because RabbitMQ checks a publish to the
+default exchange against the name `amq.default`.
+To allow it, the write permission would have to match `amq.default`, and the application could then publish to every
+queue of the virtual host.
+{rabbitmq-access-control}
+
+=== Broadcast Delivery
+
+The `Queue` `<prefix>.<name>` has the type `stream` and the arguments `x-max-age` (`maxAge`) and
+`x-stream-max-segment-size-bytes` (`10000000`).
+A stream deletes only whole segments, and the default segment is large, so small segments make the retention work for
+a low message rate.
+Every replica reads the stream from its end when it starts, so a replica sees the events published after its start.
+{rabbitmq-streams}
+
+Streams use the RabbitMQ stream protocol.
+The broker needs the plugin `rabbitmq_stream` and the port `5552` on the service.
+The application reads host and port from `spring.rabbitmq.stream.host` and `spring.rabbitmq.stream.port`, set from
+`messaging.stream.host` (default `messaging.host`) and `messaging.stream.port` (default `5552`).
+User, password, and virtual host come from `spring.rabbitmq`.
+
+=== Permissions
+
+The `read` permission becomes `^(<prefix>\..*|<exchange 1>|<exchange 2>)$`, with every source exchange regex-escaped
+once, for example `^(torg-codex\..*|dcis\.events)$`.
+Source exchanges below the prefix are already covered.
+The `write` permission and `configure: "^$"` stay as they are.
+`messaging.permissions.read` and `messaging.permissions.write` still win.
+The application does not need the read permission for the source exchange to consume, because the operator creates the
+bindings.
+The permission lets a client of the application bind its queues itself.
+{rabbitmq-access-control}
+
+=== Application Configuration
+
+For each subscription, `application-messaging.yaml` contains these properties.
+`<queue>` is `<prefix>.<name>`.
+
+[cols="<.<6,<.<6a",options="header",frame="topbot",grid="rows"]
+|===
+| Property | Value
+
+| `spring.cloud.stream.bindings.<name>-in-0.destination`
+| `exchange`
+
+| `spring.cloud.stream.bindings.<name>-in-0.group`
+| `<queue>`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.declare-exchange`
+| `false`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.bind-queue`
+| `false`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.queue-name-group-only`
+| `true`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.auto-bind-dlq`
+| `false`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.container-type`
+| `stream`, for `broadcast` only
+
+| `spring.rabbitmq.stream.host`, `spring.rabbitmq.stream.port`
+| For `broadcast` only, see above
+
+| `torg.events.subscriptions.<name>.exchange`, `.delivery`, `.queue`, `.routing-keys`
+| The values of the subscription
+
+| `torg.events.subscriptions.<name>.dead-letter-queue`
+| `<queue>.dlq`, with `deadLetter`
+
+| `torg.events.subscriptions.<name>.retry.enabled`
+| `true` or `false`, with `deadLetter`
+
+| `torg.events.subscriptions.<name>.retry.exchange`, `.queue-prefix`, `.delays`
+| `<queue>.retry`, `<queue>.retry.`, and the delays as ISO 8601 durations such as `PT2M15S`, with `retry.enabled`
+|===
+
+The `group` is the complete queue name, because `queue-name-group-only: true` makes the binder consume from the queue
+named like the `group`.
+Without it, the binder would use `<destination>.<group>`.
+`bind-queue: false` stops the binder from declaring the queue and its bindings, and `declare-exchange: false` stops it
+from declaring the exchange.
+Without a `group`, the binder would create an anonymous queue.
+The delays are ISO 8601 durations, because Spring Boot reads a `Duration` in its simple style with one unit only.
+{spring-cloud-stream-rabbit}
+
+=== Alerts
+
+With `monitor.enabled`, the chart creates the `PrometheusRule` `<fullname>-messaging` for the subscriptions with
+dead letters.
+The alerts read the broker metric `rabbitmq_detailed_queue_messages` (label `queue`, `vhost`, and `namespace` of the
+broker).
+The broker exports it in the family `queue_coarse_metrics` of `/metrics/detailed`.
+{rabbitmq-prometheus}
+
+[cols="<.<4,<.<2,<.<8a",options="header",frame="topbot",grid="rows"]
+|===
+| Alert | Severity | Condition
+
+| `MessagingRetriedRepeatedly`
+| `warning`
+| A retry queue above `messaging.alerts.retriesBeforeWarning` (default `2`) holds messages for `messaging.alerts.retriedFor`
+(default `1m`).
+The alert works while the application is down.
+
+| `MessagingDeadLetterDropped`
+| `messaging.alerts.droppedSeverity` (default `critical`)
+| The application counter `torg_events_dead_letter_dropped_total` of the release increased within 15 minutes.
+A dropped message is lost.
+
+| `MessagingDeadLetterQueueNotEmpty`
+| `warning`
+| A dead-letter queue holds messages for `messaging.alerts.deadLetterQueueFor` (default `10m`).
+The component that reads the queue does not run, or `retry.enabled` is `false` and somebody has to handle the messages.
+|===
+
+The queue `<prefix>.<name>.retry.<n>` holds the messages that wait for their n-th retry.
+Plot `rabbitmq_detailed_queue_messages` by `queue` to see the dead letters separated by the number of retries.
+The chart ships no Grafana dashboard.
+
+=== Examples
+
+A consumer of the events of DCIS:
+
+[source,yaml]
+----
+messaging:
+  enabled: true
+  vhost: torganized-play
+  prefix: torg-codex
+  subscriptions:
+    - name: dcis-events
+      exchange: dcis.events
+      routingKeys:
+        - dcis.mission.*
+        - dcis.user-profile.#
+----
+
+The cluster events between the replicas of the Torg Codex.
+The exchange belongs to the application, so it is listed in `exchanges`:
+
+[source,yaml]
+----
+messaging:
+  enabled: true
+  vhost: torganized-play
+  prefix: torg-codex
+  exchanges:
+    - name: torg-codex.events
+  subscriptions:
+    - name: cluster-events
+      exchange: torg-codex.events
+      delivery: broadcast
+      maxAge: 10m
+      routingKeys:
+        - torg-codex.cluster.#
+----
+
 == Central Prerequisites
 
 The chart does not create these prerequisites:
@@ -61,6 +312,9 @@ The chart does not create these prerequisites:
 * The virtual host (`messaging.vhost`).
   The value is required, and the rendering fails when it is empty.
 * The onboarding of the namespace in the annotation `rabbitmq.com/topology-allowed-namespaces` of the broker.
+* For subscriptions with `delivery: broadcast`: the plugin `rabbitmq_stream` and the stream port `5552` of the broker.
+* For the source exchange of a subscription: the exchange of the publisher.
+  The `Binding` fails until the exchange exists.
 
 == Breaking Change in 4.0.0
 
@@ -75,4 +329,5 @@ Run the rendering checks from the repository root:
 [source,shell]
 ----
 bash helm/tests/render-messaging.sh
+bash helm/tests/render-messaging-subscriptions.sh
 ----

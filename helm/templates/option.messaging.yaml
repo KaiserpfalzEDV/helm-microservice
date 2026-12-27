@@ -2,9 +2,10 @@
 {{- $vhost := required "messaging.vhost must be set when messaging.enabled is true: it is the central RabbitMQ vhost of the application" .Values.messaging.vhost }}
 {{- $user := include "microservice.messaging.username" . }}
 {{- $prefix := include "microservice.messaging.prefix" . }}
+{{- $_ := include "microservice.messaging.validateSubscriptions" . }}
 {{- $permissions := default dict .Values.messaging.permissions }}
 {{- $write := default (printf "^%s\\..*" ($prefix | regexQuoteMeta)) $permissions.write }}
-{{- $read := default (printf "^%s\\..*" ($prefix | regexQuoteMeta)) $permissions.read }}
+{{- $read := default (include "microservice.messaging.readPermission" .) $permissions.read }}
 ---
 # The operator generates the credentials into the Secret <user>-user-credentials (keys username and password).
 # noinspection KubernetesUnknownResourcesInspection
@@ -19,7 +20,8 @@ spec:
   rabbitmqClusterReference:
     {{- toYaml .Values.messaging.rabbitmqClusterReference | nindent 4 }}
 ---
-# The application declares nothing (configure "^$"); it publishes and consumes below its own prefix only.
+# The application declares nothing (configure "^$"); it publishes and consumes below its own prefix only, and reads
+# (binds from) the source exchanges of its subscriptions.
 # noinspection KubernetesUnknownResourcesInspection
 kind: Permission
 # noinspection KubernetesUnknownResourcesInspection
@@ -109,6 +111,140 @@ spec:
   rabbitmqClusterReference:
     {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
 {{- end }}
+{{- range $subscription := .Values.messaging.subscriptions }}
+{{- $delivery := default "group" $subscription.delivery }}
+{{- $queue := include "microservice.messaging.subscriptionQueue" (dict "root" $ "name" $subscription.name) }}
+---
+# Queue of the subscription "{{ $subscription.name }}" ({{ $delivery }}): the application only consumes from it.
+# noinspection KubernetesUnknownResourcesInspection
+kind: Queue
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.resourceName" (dict "root" $ "name" $queue) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  name: {{ $queue | quote }}
+  vhost: {{ $vhost | quote }}
+  type: {{ if eq $delivery "broadcast" }}stream{{ else }}quorum{{ end }}
+  durable: true
+  autoDelete: false
+  {{- with include "microservice.messaging.subscriptionQueueArguments" (dict "root" $ "sub" $subscription "queue" $queue) | fromYaml }}
+  arguments:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- if and (eq $delivery "group") (or (not (hasKey $subscription "deadLetter")) $subscription.deadLetter) }}
+---
+# Dead-letter queue of the subscription "{{ $subscription.name }}": rejected messages arrive here through the default
+# exchange, which needs no exchange resource and no permission of the application.
+# noinspection KubernetesUnknownResourcesInspection
+kind: Queue
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.resourceName" (dict "root" $ "name" (printf "%s.dlq" $queue)) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  name: {{ printf "%s.dlq" $queue | quote }}
+  vhost: {{ $vhost | quote }}
+  type: quorum
+  durable: true
+  autoDelete: false
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- end }}
+{{- $retry := include "microservice.messaging.subscriptionRetry" $subscription | fromJson }}
+{{- if $retry.enabled }}
+---
+# Retry exchange of the subscription "{{ $subscription.name }}": the application republishes a dead letter to
+# "<retry exchange>" with the routing key of a retry queue. It needs write permission on this exchange only, which the
+# prefix covers; publishing through the default exchange would need write permission on "amq.default" and allow
+# publishing to every queue.
+# noinspection KubernetesUnknownResourcesInspection
+kind: Exchange
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.resourceName" (dict "root" $ "name" (printf "%s.retry" $queue)) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  name: {{ printf "%s.retry" $queue | quote }}
+  vhost: {{ $vhost | quote }}
+  type: direct
+  durable: true
+  autoDelete: false
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- range $level, $delay := $retry.delays }}
+{{- $number := add1 $level }}
+{{- $retryQueue := printf "%s.retry.%d" $queue $number }}
+---
+# Retry queue {{ $number }} of the subscription "{{ $subscription.name }}": nobody consumes it; the message waits for the
+# TTL ({{ $delay }}) and then returns to "{{ $queue }}" through the default exchange (dead-lettering needs no permission).
+# noinspection KubernetesUnknownResourcesInspection
+kind: Queue
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.resourceName" (dict "root" $ "name" $retryQueue) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  name: {{ $retryQueue | quote }}
+  vhost: {{ $vhost | quote }}
+  type: quorum
+  durable: true
+  autoDelete: false
+  arguments:
+    x-message-ttl: {{ include "microservice.messaging.delayMillis" $delay }}
+    x-dead-letter-exchange: ""
+    x-dead-letter-routing-key: {{ $queue | quote }}
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: Binding
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.subscriptionBindingName" (dict "root" $ "queue" $queue "kind" "r" "index" $number) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  vhost: {{ $vhost | quote }}
+  source: {{ printf "%s.retry" $queue | quote }}
+  destination: {{ $retryQueue | quote }}
+  destinationType: queue
+  routingKey: {{ $retryQueue | quote }}
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- range $index, $routingKey := $subscription.routingKeys }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: Binding
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.subscriptionBindingName" (dict "root" $ "queue" $queue "kind" "b" "index" $index) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  vhost: {{ $vhost | quote }}
+  source: {{ $subscription.exchange | quote }}
+  destination: {{ $queue | quote }}
+  destinationType: queue
+  routingKey: {{ $routingKey | quote }}
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- end }}
+{{- end }}
 {{- $name := include "microservice.messaging.fullname" . }}
 ---
 # Secret <fullname>-messaging: application-messaging.yaml with the credentials of the operator, mounted by the
@@ -157,4 +293,85 @@ spec:
         metadataPolicy: None
         key: {{ printf "%s-user-credentials" $user }}
         property: password
+{{- /* Alerts on the dead letters of the group subscriptions, with monitor.enabled. */}}
+{{- if .Values.monitor.enabled }}
+{{- $alerts := default dict .Values.messaging.alerts }}
+{{- $brokerNamespace := .Values.messaging.rabbitmqClusterReference.namespace }}
+{{- $broker := printf "namespace=%q,vhost=%q" $brokerNamespace $vhost }}
+{{- $application := printf "namespace=%q,job=%q" .Release.Namespace (include "microservice.fullname" .) }}
+{{- $threshold := int (default 2 $alerts.retriesBeforeWarning) }}
+{{- $rules := list }}
+{{- $retried := false }}
+{{- range $subscription := .Values.messaging.subscriptions }}
+{{- $queue := include "microservice.messaging.subscriptionQueue" (dict "root" $ "name" $subscription.name) }}
+{{- $retry := include "microservice.messaging.subscriptionRetry" $subscription | fromJson }}
+{{- if and (eq (default "group" $subscription.delivery) "group") (or (not (hasKey $subscription "deadLetter")) $subscription.deadLetter) }}
+{{- $rules = append $rules (dict "kind" "dlq" "subscription" $subscription.name "queue" $queue) }}
+{{- end }}
+{{- if $retry.enabled }}
+{{- $levels := list }}
+{{- range $level := untilStep (int (add1 $threshold)) (int (add1 (len $retry.delays))) 1 }}{{- $levels = append $levels (toString $level) }}{{- end }}
+{{- if $levels }}
+{{- $rules = append $rules (dict "kind" "retried" "subscription" $subscription.name "queue" $queue "levels" (join "|" $levels)) }}
+{{- end }}
+{{- $retried = true }}
+{{- end }}
+{{- end }}
+{{- if $retried }}
+{{- $rules = append $rules (dict "kind" "dropped") }}
+{{- end }}
+{{- if $rules }}
+---
+# Dead letters of the group subscriptions. The depth of the retry queues "<queue>.retry.<n>" is the number of messages
+# that wait for their n-th retry; the broker metrics work while the application is down. The dropped messages come
+# from the application counter torg_events_dead_letter_dropped_total.
+# noinspection KubernetesUnknownResourcesInspection
+kind: PrometheusRule
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: monitoring.coreos.com/v1
+metadata:
+  name: {{ include "microservice.messaging.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "microservice.messaging.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: {{ include "microservice.messaging.fullname" . }}
+      rules:
+        {{- range $rule := $rules }}
+        {{- if eq $rule.kind "retried" }}
+        - alert: MessagingRetriedRepeatedly
+          expr: |
+            sum by (namespace, vhost, queue) (rabbitmq_detailed_queue_messages{ {{- $broker -}},queue=~`{{ regexQuoteMeta $rule.queue }}\.retry\.({{ $rule.levels }})`}) > 0
+          for: {{ default "1m" $alerts.retriedFor }}
+          labels:
+            severity: warning
+            subscription: {{ $rule.subscription | quote }}
+          annotations:
+            summary: "Messages of {{ $rule.queue }} wait for a retry after more than {{ $threshold }} failed attempts"
+            description: "Queue {{ "{{ $labels.queue }}" }} holds {{ "{{ $value }}" }} messages. A consumer of the subscription {{ $rule.subscription }} fails on the same events again and again; look for the ERROR logs of the application."
+        {{- else if eq $rule.kind "dropped" }}
+        - alert: MessagingDeadLetterDropped
+          expr: |
+            sum by (namespace) (increase(torg_events_dead_letter_dropped_total{ {{- $application -}}}[15m])) > 0
+          labels:
+            severity: {{ default "critical" $alerts.droppedSeverity }}
+          annotations:
+            summary: "{{ include "microservice.fullname" $ }} dropped dead letters after the last retry"
+            description: "All retries failed and the application discarded {{ "{{ $value }}" }} messages within 15 minutes. The events are lost; the ERROR log of the application has them."
+        {{- else }}
+        - alert: MessagingDeadLetterQueueNotEmpty
+          expr: |
+            sum by (namespace, vhost, queue) (rabbitmq_detailed_queue_messages{ {{- $broker -}},queue="{{ $rule.queue }}.dlq"}) > 0
+          for: {{ default "10m" $alerts.deadLetterQueueFor }}
+          labels:
+            severity: warning
+            subscription: {{ $rule.subscription | quote }}
+          annotations:
+            summary: "Dead-letter queue {{ $rule.queue }}.dlq is not empty"
+            description: "{{ "{{ $value }}" }} dead letters wait since more than {{ default "10m" $alerts.deadLetterQueueFor }}. The component that reads the dead-letter queue does not run, or the retry is off and somebody has to look at the messages."
+        {{- end }}
+        {{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

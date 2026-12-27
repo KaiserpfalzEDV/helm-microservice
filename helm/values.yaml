@@ -454,6 +454,41 @@ messaging:
   #  destinationType: queue  # default queue
   #  routingKey: "torg-codex.cluster.#"
   #  arguments: {}
+  # Subscriptions: events of an exchange (often of another application) that the application consumes. Every entry
+  # creates the Queue "<prefix>.<name>", one Binding per routing key from the exchange to it, for "delivery: group" the
+  # dead-letter Queue "<prefix>.<name>.dlq" with the retry Exchange "<prefix>.<name>.retry" and the retry Queues
+  # "<prefix>.<name>.retry.<n>", and widens the read permission to the source exchange. application-messaging.yaml
+  # gets the Spring Cloud Stream binding "<name>-in-0" and torg.events.subscriptions.<name>. The chart does not create the
+  # source exchange: the publisher creates it; for an exchange of this application list it in "exchanges". Rendering
+  # fails for a missing or invalid name, exchange, or routingKeys, an unknown delivery, a duplicate name, a name that
+  # collides with "queues", deadLetter or maxAge on the wrong delivery, and a malformed maxAge.
+  subscriptions: []
+  #- name: dcis-events         # required; lowercase letters, digits and dashes; the binding is "<name>-in-0"
+  #  exchange: dcis.events     # required; the source exchange (topic exchange of the publisher)
+  #  delivery: group           # group (default): quorum queue, replicas compete; broadcast: stream queue, every replica reads all
+  #  routingKeys:              # required, at least one AMQP topic pattern
+  #    - dcis.mission.*
+  #    - dcis.user-profile.#
+  #  deadLetter: true          # group only, default true: dead-letter queue "<prefix>.<name>.dlq" through the default exchange
+  #  maxAge: 1h                # broadcast only, default 1h: retention of the stream (x-max-age, e.g. 10m, 1h, 7D)
+  #  retry:                    # group with deadLetter only; enabled by default
+  #    enabled: true
+  #    delays: [5s, 26s, 2m15s, 11m35s, 1h]  # one retry queue "<prefix>.<name>.retry.<n>" per delay (units ms, s, m, h, d)
+  #  queueArguments: {}        # optional, overrides the arguments the chart sets on the queue
+  # Alerts of the PrometheusRule "<fullname>-messaging" (with monitor.enabled and subscriptions with a dead-letter queue):
+  # MessagingRetriedRepeatedly (warning, a retry queue above retriesBeforeWarning holds messages),
+  # MessagingDeadLetterDropped (droppedSeverity, the application discarded messages after the last retry), and
+  # MessagingDeadLetterQueueNotEmpty (warning, the dead-letter queue is not empty for deadLetterQueueFor).
+  alerts:
+    retriesBeforeWarning: 2
+    retriedFor: 1m
+    deadLetterQueueFor: 10m
+    droppedSeverity: critical
+  # RabbitMQ stream protocol (plugin rabbitmq_stream, port 5552 of the broker), used by the application for
+  # "delivery: broadcast" only (spring.rabbitmq.stream.host and .port).
+  stream:
+    host: "" # defaults to messaging.host
+    port: 5552
 
 postgres:
   enabled: false

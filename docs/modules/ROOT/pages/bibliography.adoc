@@ -78,6 +78,22 @@ The bibliography lists the external projects and sources that the documentation 
 | [[plain-guidelines,PLAIN-GUIDELINES]]PLAIN-GUIDELINES
 | **Plain Language Action and Information Network (PLAIN)**, 'Federal Plain Language Guidelines'. March 2011, Revision 1, May 2011. [Online]. Available (web version, archived PlainLanguage.gov repository): https://github.com/GSA/plainlanguage.gov/tree/main/_pages/guidelines
 
+| [[rabbitmq-access-control,RABBITMQ-ACCESS-CONTROL]]RABBITMQ-ACCESS-CONTROL
+| **Broadcom**, 'Authentication, Authorisation, Access Control'. RabbitMQ Documentation. [Online].
+  Available: https://www.rabbitmq.com/docs/access-control
+
+| [[rabbitmq-prometheus,RABBITMQ-PROMETHEUS]]RABBITMQ-PROMETHEUS
+| **Broadcom**, 'Monitoring with Prometheus and Grafana'. RabbitMQ Documentation. [Online].
+  Available: https://www.rabbitmq.com/docs/prometheus
+
+| [[rabbitmq-quorum-queues,RABBITMQ-QUORUM-QUEUES]]RABBITMQ-QUORUM-QUEUES
+| **Broadcom**, 'Quorum Queues'. RabbitMQ Documentation. [Online].
+  Available: https://www.rabbitmq.com/docs/quorum-queues
+
+| [[rabbitmq-streams,RABBITMQ-STREAMS]]RABBITMQ-STREAMS
+| **Broadcom**, 'RabbitMQ Streams and Super Streams'. RabbitMQ Documentation. [Online].
+  Available: https://www.rabbitmq.com/docs/streams
+
 | [[rabbitmq-topology-operator,RABBITMQ-TOPOLOGY-OPERATOR]]RABBITMQ-TOPOLOGY-OPERATOR
 | **Broadcom**, 'RabbitMQ Messaging Topology Operator'. RabbitMQ Documentation. [Online].
   Available: https://www.rabbitmq.com/kubernetes/operator/using-topology-operator
@@ -94,6 +110,10 @@ The bibliography lists the external projects and sources that the documentation 
 | [[spring-cloud-kubernetes,SPRING-CLOUD-KUBERNETES]]SPRING-CLOUD-KUBERNETES
 | **VMware, Inc.**, 'Spring Cloud Kubernetes Configuration Watcher'. [Online].
   Available: https://docs.spring.io/spring-cloud-kubernetes/reference/spring-cloud-kubernetes-configuration-watcher.html
+
+| [[spring-cloud-stream-rabbit,SPRING-CLOUD-STREAM-RABBIT]]SPRING-CLOUD-STREAM-RABBIT
+| **VMware, Inc.**, 'RabbitMQ Binder'. Spring Cloud Stream Reference Documentation. [Online].
+  Available: https://docs.spring.io/spring-cloud-stream/reference/rabbit/rabbit_overview.html
 
 | [[spring-config,SPRING-CONFIG]]SPRING-CONFIG
 | **VMware, Inc.**, 'Externalized Configuration'. Spring Boot Reference Documentation. [Online].
