@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Roland T. Lichti
 // SPDX-License-Identifier: Apache-2.0
 :adr-title: Order of the Database Update
-:adr-state: Proposed
+:adr-state: Accepted
 :adr-date: ./.
 :adr-expires: ./.
 :adr-author: klenkes74
@@ -74,7 +74,7 @@ The following table lists the changes of this ADR ({adr-001}).
 |===
 | Date | Change
 | 2026-12-27
-| Decision proposed.
+| Decision accepted.
 |===
 
 <<<
