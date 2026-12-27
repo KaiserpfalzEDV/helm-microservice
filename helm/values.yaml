@@ -484,12 +484,15 @@ postgres:
     # Metrics of the cluster: the subchart creates the PodMonitor "<cluster>-cluster-podmonitor" (port 9187). With
     # monitor.enabled this chart adds the PrometheusRule "<fullname>-postgres" (see cnpg.alerts); the subchart's own
     # PrometheusRule stays disabled, because this chart renders the same CloudNativePG default alerts and leaves out
-    # CNPGClusterHACritical and CNPGClusterHAWarning for a single instance (they always fire there).
+    # CNPGClusterHACritical and CNPGClusterHAWarning for a single instance (they always fire there). This chart
+    # renders both HA alerts with the pod selector of the cluster, because the copies select every cluster of the
+    # namespace.
     monitoring:
       enabled: false
       prometheusRule:
         enabled: false
-        # CloudNativePG default alerts to leave out in addition.
+        # CloudNativePG default alerts to leave out in addition, including CNPGClusterHACritical and
+        # CNPGClusterHAWarning.
         excludeRules: []
         # Labels added to every CloudNativePG default alert.
         additionalLabels: {}

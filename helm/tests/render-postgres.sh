@@ -143,23 +143,33 @@ if render "$work/subchart-rules.yaml" "${monitored[@]}" --set postgres.cluster.m
   fail "The subchart's own PrometheusRule must be rejected (the alerts would exist twice)"
 fi
 
-# CloudNativePG default alerts: without both HA alerts for one instance only.
-check "$work/monitored.json" 'not {"CNPGClusterHACritical", "CNPGClusterHAWarning"} & {r["alert"] for r in s["cnpg"]}' \
+# CloudNativePG default alerts: without both HA alerts for one instance only. The HA alerts are this chart's own,
+# with the pod selector of the cluster; the copies of the cluster chart never render them.
+check "$work/monitored.json" 'not {"CNPGClusterHACritical", "CNPGClusterHAWarning"} & ({r["alert"] for r in s["cnpg"]} | set(s["own"]))' \
   "A single instance must not get the HA alerts"
 check "$work/monitored.json" 'len(s["cnpg"]) == 17' "A single instance gets the 17 other CloudNativePG alerts"
 for instances in 2 3; do
   render "$work/instances.yaml" "${monitored[@]}" --set postgres.cluster.instances=$instances
   summary "$work/instances.yaml" > "$work/instances.json"
-  check "$work/instances.json" '{"CNPGClusterHACritical", "CNPGClusterHAWarning"} <= {r["alert"] for r in s["cnpg"]}' \
+  check "$work/instances.json" '{"CNPGClusterHACritical", "CNPGClusterHAWarning"} <= set(s["own"])' \
     "$instances instances must get the HA alerts"
+  check "$work/instances.json" 'not {"CNPGClusterHACritical", "CNPGClusterHAWarning"} & {r["alert"] for r in s["cnpg"]}' \
+    "The copied HA alerts select every cluster of the namespace and must not be rendered"
 done
 render "$work/excluded.yaml" "${monitored[@]}" --set postgres.cluster.instances=3 \
   --set 'postgres.cluster.monitoring.prometheusRule.excludeRules={CNPGClusterZoneSpreadWarning}'
 summary "$work/excluded.yaml" > "$work/excluded.json"
-check "$work/excluded.json" '"CNPGClusterZoneSpreadWarning" not in {r["alert"] for r in s["cnpg"]} and len(s["cnpg"]) == 18' \
+check "$work/excluded.json" '"CNPGClusterZoneSpreadWarning" not in {r["alert"] for r in s["cnpg"]} and len(s["cnpg"]) + len({"CNPGClusterHACritical", "CNPGClusterHAWarning"} & set(s["own"])) == 18' \
   "excludeRules must leave out the named alerts"
+render "$work/excluded-ha.yaml" "${monitored[@]}" --set postgres.cluster.instances=3 \
+  --set 'postgres.cluster.monitoring.prometheusRule.excludeRules={CNPGClusterHAWarning}'
+summary "$work/excluded-ha.yaml" > "$work/excluded-ha.json"
+check "$work/excluded-ha.json" '"CNPGClusterHAWarning" not in s["own"] and "CNPGClusterHACritical" in s["own"]' \
+  "excludeRules must leave out this chart's HA alerts by name"
 
 # The copied rules equal the rules of the cluster dependency (fails after a dependency upgrade until they are copied).
+# The HA alerts of the dependency select only the namespace; this chart's HA alerts equal them with the pod selector
+# of the cluster instead.
 dependency="$(ls "$chart"/charts/cluster-*.tgz)"
 helm template pg-test "$dependency" --namespace torganized-play --set fullnameOverride=pg-test-db \
   --set cluster.instances=3 --set cluster.monitoring.enabled=true --set cluster.monitoring.prometheusRule.enabled=true \
@@ -172,7 +182,23 @@ def rules(path, name):
         if d and d["kind"] == "PrometheusRule" and d["metadata"]["name"] == name:
             return d["spec"]["groups"][0]["rules"]
     raise SystemExit("missing " + name)
-assert rules(sys.argv[1], "pg-test-db-alert-rules") == rules(sys.argv[2], "pg-test-postgres")
+def full(path, name):
+    for d in yaml.safe_load_all(open(path)):
+        if d and d["kind"] == "PrometheusRule" and d["metadata"]["name"] == name:
+            return d["spec"]["groups"]
+    raise SystemExit("missing " + name)
+ha = {"CNPGClusterHACritical", "CNPGClusterHAWarning"}
+upstream = rules(sys.argv[1], "pg-test-db-alert-rules")
+assert [r for r in upstream if r["alert"] not in ha] == rules(sys.argv[2], "pg-test-postgres")
+own = {r["alert"]: r for r in full(sys.argv[2], "pg-test-postgres")[1]["rules"]}
+namespace = 'namespace="torganized-play"'
+selector = namespace + ',pod=~"pg-test-db-([1-9][0-9]*)$"'
+for r in upstream:
+    if r["alert"] in ha:
+        mine = own[r["alert"]]
+        assert namespace in r["expr"], r["alert"]
+        assert " ".join(mine["expr"].split()) == " ".join(r["expr"].replace(namespace, selector).split()), r["alert"]
+        assert mine["for"] == r["for"] and mine["labels"] == r["labels"], r["alert"]
 EOF
 
 # This chart's alerts. The connections of the application count as 0 without any series.

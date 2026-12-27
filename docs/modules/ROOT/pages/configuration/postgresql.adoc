@@ -112,6 +112,8 @@ With `monitor.enabled`, this chart adds the `PrometheusRule` `<fullname>-postgre
   They are copies of the rules of the subchart (`files/cnpg-prometheus-rules`, Apache License 2.0), because a chart
   cannot compute the values of its subchart.
   `CNPGClusterHACritical` and `CNPGClusterHAWarning` are left out only for a single instance, where they always fire.
+  The subchart's HA alerts select every cluster of the namespace, so a second cluster in the namespace would fire them.
+  This chart therefore renders both HA alerts itself, with the same expression and the pod selector of the cluster.
   `postgres.cluster.monitoring.prometheusRule.excludeRules` leaves out more.
   The `PrometheusRule` of the subchart itself must stay disabled.
 * The alerts of this chart.

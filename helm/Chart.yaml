@@ -3,7 +3,7 @@ apiVersion: v2
 name: microservice
 icon: https://cdn.simpleicons.org/spring/6DB33F
 type: application
-version: 4.0.0-alpha.9
+version: 4.0.0-alpha.10
 home: https://github.com/KaiserpfalzEDV/helm-microservice
 sources:
   - https://github.com/KaiserpfalzEDV/helm-microservice
@@ -89,6 +89,9 @@ description: |
     (target.deletionPolicy, target.template.mergePolicy, and the conversionStrategy, decodingStrategy,
     and metadataPolicy of each remoteRef), so Argo CD no longer reports "<fullname>-jdbc" and
     "<fullname>-messaging" as OutOfSync.
+  * CNPGClusterHACritical and CNPGClusterHAWarning select the pods of their cluster. The copies of the
+    cluster chart selected every cluster of the namespace, so a single-instance cluster next to another
+    cluster fired the HA alerts of that cluster.
 
   Version 3.1.0
   -------------

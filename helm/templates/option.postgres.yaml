@@ -130,14 +130,42 @@ spec:
   groups:
     - name: cloudnative-pg/{{ $cluster }}
       rules:
+        {{- /* The HA alerts of the copies select every cluster of the namespace: this chart renders its own below. */}}
+        {{- $upstream := merge (dict "excludeRules" (concat $exclude (list "CNPGClusterHACritical" "CNPGClusterHAWarning"))) $rules }}
         {{- range $path, $_ := .Files.Glob "files/cnpg-prometheus-rules/*.yaml" }}
-        {{- $rule := tpl ($.Files.Get $path) $rules | nindent 10 | trim }}
+        {{- $rule := tpl ($.Files.Get $path) $upstream | nindent 10 | trim }}
         {{- with $rule }}
         - {{ $rule }}
         {{- end }}
         {{- end }}
     - name: {{ $fullname }}-postgres
       rules:
+        {{- /*
+          CNPGClusterHACritical and CNPGClusterHAWarning of the cluster chart with the pod selector of this cluster.
+          The copies select only the namespace, so with two clusters in a namespace each cluster's rule also fires
+          for the other cluster.
+        */}}
+        {{- range $alert := list (list "CNPGClusterHACritical" 1 "critical" "no ready standby replicas") (list "CNPGClusterHAWarning" 2 "warning" "fewer than two ready standby replicas") }}
+        {{- if not (has (index $alert 0) $exclude) }}
+        - alert: {{ index $alert 0 }}
+          expr: |
+            max by (job) (cnpg_pg_replication_streaming_replicas{ {{- $selector -}} } - cnpg_pg_replication_is_wal_receiver_up{ {{- $selector -}} }) < {{ index $alert 1 }}
+              and on (job)
+            (max by (job) (cnpg_collector_replica_mode{ {{- $selector -}} }) == 0)
+          for: 5m
+          labels:
+            severity: {{ index $alert 2 }}
+            namespace: {{ $namespace }}
+            cnpg_cluster: {{ $cluster }}
+            {{- range $key, $val := $rules.additionalLabels }}
+            {{ $key }}: {{ $val | toString | quote }}
+            {{- end }}
+          annotations:
+            summary: "CloudNativePG cluster {{ $cluster }} has {{ index $alert 3 }}"
+            description: "Cluster {{ $cluster }} has {{ index $alert 3 }}. If the primary fails, the cluster risks data loss and downtime."
+            runbook_url: https://github.com/cloudnative-pg/charts/blob/main/charts/cluster/docs/runbooks/{{ index $alert 0 }}.md
+        {{- end }}
+        {{- end }}
         {{- if or $hpa (gt $replicas 2) }}
         - alert: PostgresConnectionsBelowPods
           expr: |
