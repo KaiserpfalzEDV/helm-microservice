@@ -1,0 +1,78 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+:adr-title: Order of the Database Update
+:adr-state: Proposed
+:adr-date: ./.
+:adr-expires: ./.
+:adr-author: klenkes74
+:adr-body: klenkes74
+:adr-seq: 008
+:adr-short: ADR-{adr-seq}
+= {adr-short} -- {adr-title}
+include::partial$config.adoc[]
+
+[cols="<.<8h,<.<12a", frame="topbot", grid="rows"]
+|===
+| ADR | {adr-short}
+| Title | {adr-title}
+| State | {adr-state}
+| Author | {adr-author}
+| Decision Body | {adr-body}
+| Valid from | {adr-date}
+| Expires | {adr-expires}
+|===
+
+This ADR decides when the db-update job runs relative to the database and the application.
+
+== Context
+
+The job was a `PreSync` hook of Argo CD.
+Argo CD runs such a hook before it creates any resource.
+In the first sync, the job therefore waited for a cluster that Argo CD creates only after the job, until its deadline
+ended it.
+The same applied to the extensions of `postgres.extensions`.
+A `Sync` hook alone does not help: the `Deployment` had no sync wave, so the application started before the job.
+
+Sync waves order the resources, but they do not cover every case.
+Argo CD waits only for resources that it changes in the sync.
+It fails the sync when a resource is `Degraded` for a moment.
+Helm has no waves.
+
+== Decision
+
+. With the cluster of this chart, the job is a `Sync` hook.
+  It runs in the wave after the cluster (`0`) and the `Database` resource.
+. With any other database, the job stays a `PreSync` hook.
+. With a `Sync` hook, the `Deployment`, the `HorizontalPodAutoscaler`, and the `Ingress` come one wave after the job.
+  The same applies to the `ExternalSecrets` that read Secrets of operators.
+. The `Cluster` resource gets no annotation, so the order never changes it.
+. An init container waits until the primary accepts a read-write connection of the application account and the
+  extensions exist.
+  It has a time limit, and it names the last reason when it gives up.
+. Values that would let the job wait for a later resource stop the rendering.
+. With Helm, the job is a `post-install` hook when the chart creates the cluster, otherwise a `pre-install` hook.
+  In both cases it is also a `pre-upgrade` hook.
+
+== Consequences
+
+* The first installation and an update use the same order, and neither needs a second sync by hand.
+* The changes of the other resources reach the cluster before the job runs.
+  With `PreSync`, they came after it.
+* A `Degraded` resource of an earlier wave stops the rollout before the job changes the schema.
+  The `Application` needs `syncPolicy.retry`.
+* The job pulls a second image with `psql`.
+* The first installation with plain Helm needs two steps to keep the application from starting too early.
+
+== Changelog
+
+The following table lists the changes of this ADR ({adr-001}).
+
+.Changes of ADR-008
+[cols="<.<1h,<.<4a", options="header", frame="topbot", grid="rows"]
+|===
+| Date | Change
+| 2026-12-27
+| Decision proposed.
+|===
+
+<<<

@@ -24,4 +24,6 @@ and changes them. Copy `_template.adoc` for a new ADR.
 | Releases with release-please as OCI Chart
 | {adr-007}
 | Actuator Only on the Management Port
+| {adr-008}
+| Order of the Database Update
 |===

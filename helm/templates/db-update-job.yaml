@@ -1,11 +1,24 @@
 {{- if .Values.dbUpdate.enabled }}
 {{- $name := printf "%s-db-update" (include "microservice.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- $database := .Values.dbUpdate.database }}
-{{- $secretName := $database.secretName | default (printf "%s-app" (include "microservice.fullname" .)) }}
+{{- $secretName := include "microservice.dbUpdate.secretName" . }}
+{{- $wait := .Values.dbUpdate.waitForDatabase }}
+{{- if $wait.enabled }}
+{{- if or (lt (int $wait.timeoutSeconds) 1) (lt (int $wait.intervalSeconds) 1) }}
+{{- fail "dbUpdate.waitForDatabase.timeoutSeconds and dbUpdate.waitForDatabase.intervalSeconds must be at least 1" }}
+{{- end }}
+{{- /* The deadline of the job deletes the pod and its log, so every attempt must be able to report its own timeout. */}}
+{{- $attempts := mul (add (int .Values.dbUpdate.backoffLimit) 1) (int $wait.timeoutSeconds) | int }}
+{{- if ge $attempts (int .Values.dbUpdate.activeDeadlineSeconds) }}
+{{- fail (printf "dbUpdate.activeDeadlineSeconds (%d) must be higher than %d: (dbUpdate.backoffLimit + 1) * dbUpdate.waitForDatabase.timeoutSeconds, and it also covers the update" (int .Values.dbUpdate.activeDeadlineSeconds) $attempts) }}
+{{- end }}
+{{- end }}
 ---
 # One-time database update (db-updater image) before the rollout of a new application version.
-# Argo CD runs it as hook (default PreSync: before the Deployment is updated) and deletes the job of the previous
-# sync only when the next one starts, so its logs stay readable until then.
+# Argo CD runs it as hook: Sync with a wave after the cluster and before the application when this chart creates the
+# cluster, otherwise PreSync. It deletes the job of the previous sync only when the next one starts, so its logs stay
+# readable until then. Helm creates the cluster only after its pre-install hooks, so with the cluster of this chart the
+# job is a post-install hook of the first installation.
 kind: Job
 apiVersion: batch/v1
 metadata:
@@ -21,12 +34,12 @@ metadata:
     app.kubernetes.io/version: {{ default .Chart.AppVersion .Values.version | replace "+" "_" | quote }}
     app.kubernetes.io/managed-by: {{ .Release.Service }}
   annotations:
-    argocd.argoproj.io/hook: {{ .Values.dbUpdate.hook }}
+    argocd.argoproj.io/hook: {{ include "microservice.dbUpdate.hook" . }}
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-    {{- with .Values.dbUpdate.syncWave }}
+    {{- with include "microservice.dbUpdate.syncWave" . }}
     argocd.argoproj.io/sync-wave: {{ . | quote }}
     {{- end }}
-    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook: {{ ternary "post-install" "pre-install" (eq .Values.postgres.enabled true) }},pre-upgrade
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
   backoffLimit: {{ .Values.dbUpdate.backoffLimit }}
@@ -51,6 +64,52 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if $wait.enabled }}
+      initContainers:
+        # Waits for the primary, the account, and the extensions, then the update starts (files/wait-for-database.sh).
+        - name: wait-for-database
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: {{ required "dbUpdate.waitForDatabase.image is required" $wait.image | quote }}
+          imagePullPolicy: {{ $wait.imagePullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              {{- .Files.Get "files/wait-for-database.sh" | nindent 14 }}
+          env:
+            - name: SPRING_DATASOURCE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ $database.jdbcUriKey }}
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ $database.usernameKey }}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ $database.passwordKey }}
+            - name: WAIT_TIMEOUT_SECONDS
+              value: {{ int $wait.timeoutSeconds | quote }}
+            - name: WAIT_INTERVAL_SECONDS
+              value: {{ int $wait.intervalSeconds | quote }}
+            {{- with include "microservice.dbUpdate.missingExtensionsSql" . }}
+            - name: MISSING_EXTENSIONS_SQL
+              value: |-
+                {{- . | nindent 16 }}
+            {{- end }}
+          resources:
+            {{- toYaml $wait.resources | nindent 12 }}
+          # "kubectl describe pod" shows the reason of a failure.
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      {{- end }}
       containers:
         - name: db-update
           securityContext:

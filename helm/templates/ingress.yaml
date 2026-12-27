@@ -7,8 +7,14 @@ metadata:
   name: {{ $fullName }}
   labels:
     {{- include "microservice.labels" . | nindent 4 }}
-  {{- if or (.Values.tls.enabled) (.Values.ingress.annotations) }}
+  {{- $wave := include "microservice.dbUpdate.applicationWave" . }}
+  {{- if hasKey (.Values.ingress.annotations | default dict) "argocd.argoproj.io/sync-wave" }}{{ $wave = "" }}{{ end }}
+  {{- if or (.Values.tls.enabled) (.Values.ingress.annotations) $wave }}
   annotations:
+    {{- with $wave }}
+    # After the db-update job: an Ingress without an address must not hold up the job.
+    {{- . | nindent 4 }}
+    {{- end }}
     {{- with .Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

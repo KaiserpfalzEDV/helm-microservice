@@ -233,25 +233,49 @@ monitor:
   email: ""
 
 # One-time database update job: runs a db-updater image (https://github.com/Paladins-Inn/db-updater) with the
-# application's Liquibase changelogs before every rollout (Argo CD hook / Helm pre-install,pre-upgrade hook).
+# application's Liquibase changelogs before every rollout (Argo CD hook, or Helm hook).
 dbUpdate:
   enabled: false
-  # Argo CD hook phase. PreSync updates the database before the Deployment changes; it requires the database and
-  # its secret to exist before the sync. Use Sync (with a later sync wave than the database) when this chart
-  # creates the database itself (postgres.enabled).
-  hook: PreSync
-  # Argo CD sync wave of the job (annotation argocd.argoproj.io/sync-wave); empty sets none. With hook: Sync, the job
-  # runs after all resources of the earlier waves, e.g. after the Database resource of postgres.extensions
-  # (postgres.extensionsSyncWave) when the wave is higher. A PreSync job runs before every resource of the sync, the
-  # Database resource included.
+  # Argo CD hook phase: "" (automatic), PreSync, or Sync. Automatic is Sync when this chart creates the cluster
+  # (postgres.enabled), otherwise PreSync.
+  # Sync: the job runs in its sync wave, after the cluster and the Database resource, and before the application.
+  # PreSync: the job runs before every resource of the sync, so the database and its Secret must exist already. With
+  # postgres.enabled, PreSync works only for an existing cluster, and it is rejected with postgres.extensions.
+  hook: ""
+  # Argo CD sync wave of the job (annotation argocd.argoproj.io/sync-wave). Empty: with hook Sync and postgres.enabled
+  # the wave after the cluster (0) and postgres.extensionsSyncWave, so "2" by default; otherwise none. With hook Sync,
+  # the Deployment, the HorizontalPodAutoscaler, the Ingress, and the ExternalSecrets of the profiles jdbc and messaging
+  # come one wave later, so the application starts only after the job succeeded.
   syncWave: ""
+  # Init container of the job: waits until the primary accepts a read-write connection of the application account and
+  # the database has the extensions of postgres.extensions. It only reads, uses the Secret of dbUpdate.database, and
+  # needs no superuser. PostgreSQL only: disable it for another database.
+  waitForDatabase:
+    enabled: true
+    # Image with sh, psql, and timeout. The default is an image of CloudNativePG, as the instances of the cluster use
+    # it. psql works with servers of the same and of older major versions.
+    image: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie
+    imagePullPolicy: IfNotPresent
+    # The container fails with the last reason after this time. The job then tries again (backoffLimit). Raise it
+    # together with activeDeadlineSeconds for a cluster that takes longer and that Argo CD does not wait for, e.g. a
+    # recovery from a backup with plain Helm.
+    timeoutSeconds: 300
+    # Pause between two attempts.
+    intervalSeconds: 5
+    resources:
+      limits:
+        cpu: 100m
+        memory: 64Mi
+      requests:
+        cpu: 10m
+        memory: 32Mi
   image:
     repository: changeme
     # Defaults to image.tag, so the database update and the application have the same version.
     tag: ""
     pullPolicy: IfNotPresent
-  # Secret with the JDBC URL and credentials. Defaults to "<fullname>-app", the application secret of a
-  # Cloud Native PostgreSQL cluster; the key names are those of CNPG.
+  # Secret with the JDBC URL and credentials. Defaults to the application Secret of the cluster of postgres.enabled
+  # ("<cluster>-app"), otherwise to "<fullname>-app"; the key names are those of CloudNativePG.
   database:
     secretName: ""
     jdbcUriKey: jdbc-uri
@@ -267,6 +291,8 @@ dbUpdate:
   # Additional environment, e.g. LIQUIBASE_CONTEXTS, LIQUIBASE_LABELS or LIQUIBASE_DEFAULT_SCHEMA.
   env: []
   backoffLimit: 1
+  # Limit of the whole job: every attempt with waitForDatabase and the update. It must be higher than
+  # (backoffLimit + 1) * waitForDatabase.timeoutSeconds. It also ends a job whose Secret never appears.
   activeDeadlineSeconds: 900
   resources:
     limits:
@@ -526,9 +552,9 @@ postgres:
   # Further schemas of the application that no extension may use (the Liquibase schemas of the db-update job and the
   # schema named like the application role are known already).
   applicationSchemas: []
-  # Argo CD sync wave of the Database resource. The cluster is wave 0. Argo CD applies the resource in this wave but
-  # does not wait until the operator has created the extensions (status.applied), unless Argo CD has a health check for
-  # the kind Database. The db-update job needs the extensions: see dbUpdate.syncWave.
+  # Argo CD sync wave of the Database resource. The cluster is wave 0. Argo CD waits until the operator has created the
+  # extensions (status.applied) only with a health check for the kind Database (built in since Argo CD 3.6.0). The
+  # db-update job runs in a later wave (dbUpdate.syncWave) and also checks the extensions itself (waitForDatabase).
   extensionsSyncWave: "1"
   cluster:
     instances: 1

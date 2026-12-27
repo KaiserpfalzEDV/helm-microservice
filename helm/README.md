@@ -32,9 +32,8 @@ named like the role, and the Liquibase schemas of the application are
 rejected. The reclaim policy is `retain`: deleting
 the resource never drops the database. The Postgres image must contain the
 extension. Argo CD applies the resource in the wave
-`postgres.extensionsSyncWave` (default `"1"`) but waits for the operator only
-with a health check for the kind `Database`; use `dbUpdate.hook: Sync` and
-`dbUpdate.syncWave` after it. Run the checks with
+`postgres.extensionsSyncWave` (default `"1"`), before the db-update job, see
+[Database update](#database-update). Run the checks with
 `bash helm/tests/render-postgres-extensions.sh`.
 
 With `postgres.injectEnvironment: true` (default), the application gets the
@@ -46,7 +45,7 @@ profile `jdbc`: External Secrets builds the `Secret` `<fullname>-jdbc` with
 and `spring.datasource.password`; it is mounted in `/etc/spring`, see
 [Spring configuration files](#spring-configuration-files) and
 [Secret reader](#secret-reader). The db-update job still reads `<cluster>-app`
-directly: it runs as hook before the `ExternalSecret` may exist.
+directly: it runs before Argo CD creates the `ExternalSecret`.
 
 `postgres.lazyConnections` (default `""`, off) prepares a read-only data
 source. With `"-r"` or `"-ro"`, `application-jdbc.yaml` also sets
@@ -617,6 +616,29 @@ dbUpdate:
   args: [--update-database]
 ```
 
+## Database update
+
+With `dbUpdate.enabled`, a job applies the Liquibase changelogs before each
+rollout. With `postgres.enabled`, it is a `Sync` hook of Argo CD: the cluster
+(wave 0), the extensions (`postgres.extensionsSyncWave`, default 1), the job
+(`dbUpdate.syncWave`, default 2), and then the `Deployment`, the
+`HorizontalPodAutoscaler`, the `Ingress`, and the `ExternalSecrets`
+`<fullname>-jdbc` and `<fullname>-messaging` (one wave later). For any other
+database, it is a `PreSync` hook. With Helm, it is a `post-install` hook with
+`postgres.enabled`, otherwise a `pre-install` hook, and always a `pre-upgrade`
+hook.
+
+The init container `wait-for-database` (`dbUpdate.waitForDatabase`, PostgreSQL
+only) waits up to `timeoutSeconds` (default 300) until the primary accepts a
+read-write connection of the application account and the extensions exist.
+`dbUpdate.activeDeadlineSeconds` (default 900) must be higher than
+`(backoffLimit + 1) * timeoutSeconds`.
+
+`docs/modules/ROOT/pages/configuration/database-update.adoc` describes the
+first installation with plain Helm, the health check of Argo CD for the kind
+`Database`, and the troubleshooting. Run the checks with
+`bash helm/tests/render-db-update.sh`.
+
 ## Argo CD Image Updater
 
 With `imageUpdater.enabled`, the chart creates an `ImageUpdater` resource for
@@ -754,6 +776,10 @@ Applications read the settings from `application-sso.yaml` instead of
 Breaking: the RabbitMQ user and permission of the application move into the
 chart; remove a centrally created `User`/`Permission` of the same name before
 upgrading.
+
+Breaking: with `postgres.enabled`, the db-update job is a `Sync` hook of Argo CD
+that runs after the cluster and before the application, see
+[Database update](#database-update).
 
 Breaking: the `NetworkPolicy` `<fullname>-postgres` admits only the
 application, the db-update job, the operator, and Prometheus. Add every other

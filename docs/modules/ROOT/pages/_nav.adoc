@@ -5,6 +5,7 @@ include::ROOT:partial$config.adoc[]
 * Configuration
 ** xref:ROOT:configuration/spring-configuration-files.adoc[]
 ** xref:ROOT:configuration/postgresql.adoc[]
+** xref:ROOT:configuration/database-update.adoc[]
 ** xref:ROOT:configuration/redis.adoc[]
 ** xref:ROOT:configuration/smtp.adoc[]
 ** xref:ROOT:configuration/sso.adoc[]

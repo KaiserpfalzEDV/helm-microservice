@@ -12,6 +12,18 @@ This chapter describes what happens when a release changes.
 . The Configuration Watcher sees the label of the Secret and restarts the application.
 . Spring Boot reads the files in `/etc/spring` for the profiles in `SPRING_PROFILES_INCLUDE`.
 
+== Rollout with a Database Update
+
+With the cluster of this chart, Argo CD runs these steps in one sync ({adr-008}):
+
+. Argo CD creates or changes the cluster and waits until it is healthy.
+. Argo CD creates the `Database` resource, and the operator creates the extensions.
+. The init container of the db-update job waits for the primary and the extensions.
+. The job applies the changelogs.
+. Argo CD creates or changes the `Deployment`, and the application starts.
+
+A failure of one step stops the sync, so the running application keeps its version.
+
 == Refresh of a Secret
 
 External Secrets reads each Bitwarden secret again after `refreshInterval` (default

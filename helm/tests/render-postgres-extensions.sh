@@ -114,7 +114,12 @@ assert job["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "3", jo
 assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "Sync", job["metadata"]
 PY
 render "$work/nowave.yaml" --set dbUpdate.enabled=true --set dbUpdate.image.repository=quay.io/example/db-updater
-if grep -q 'sync-wave' <(awk '/name: ext-test-db-update$/{k=1} k' "$work/nowave.yaml" | sed -n '1,25p'); then fail "No sync wave without dbUpdate.syncWave"; fi
+python3 - "$work/nowave.yaml" <<'PY' || fail "Without dbUpdate.syncWave, the job must follow the Database resource"
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+job = next(d for d in docs if d["kind"] == "Job" and d["metadata"]["name"] == "ext-test-db-update")
+assert job["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2", job["metadata"]
+PY
 
 # Rejected values.
 reject() {

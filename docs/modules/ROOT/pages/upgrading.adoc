@@ -38,6 +38,16 @@ Entries marked **Breaking** need an action before the upgrade.
   existing cluster.
   Move statements that need superuser rights, such as `CREATE EXTENSION` of an untrusted extension, to
   `postgres.extensions`, and follow the runbook in xref:configuration/postgresql.adoc#superuser-runbook[].
+* The db-update job of a release with `postgres.enabled` is a `Sync` hook of Argo CD, no `PreSync` hook.
+  It runs after the cluster and the extensions and before the application.
+  The `Deployment`, the `HorizontalPodAutoscaler`, the `Ingress`, and two `ExternalSecrets` get a sync wave.
+  This changes no pod template, so the upgrade restarts no pods for this reason.
+  The changes of the other resources now reach the cluster before the job runs.
+  Configure `syncPolicy.retry` in the `Application`.
+  With `dbUpdate.enabled` and a database that is not PostgreSQL, set `dbUpdate.waitForDatabase.enabled: false`.
+  With a higher `dbUpdate.backoffLimit` or a lower `dbUpdate.activeDeadlineSeconds` than the default, check the limits.
+  With `postgres.enabled`, the default of `dbUpdate.database.secretName` is `<cluster>-app` instead of `<fullname>-app`.
+  See xref:configuration/database-update.adoc[].
 * `postgres.injectEnvironment` no longer injects `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and
   `SPRING_DATASOURCE_PASSWORD`.
   It enables the profile `jdbc` with `application-jdbc.yaml`.
@@ -85,9 +95,10 @@ See xref:configuration/spring-configuration-files.adoc#secret-reader[].
 * Init containers (`initContainers`), data images (`dataImages`), and `dbUpdate.command` and `dbUpdate.args`, see
   xref:configuration/data-images.adoc[].
 * Optional RabbitMQ messaging, see xref:configuration/messaging.adoc[].
-* `postgres.extensions` creates extensions through the `Database` resource of CloudNativePG, and `dbUpdate.syncWave` sets a
-  sync wave for the db-update job.
+* `postgres.extensions` creates extensions through the `Database` resource of CloudNativePG.
   See xref:configuration/postgresql.adoc#extensions[].
+* The db-update job waits for the database before it starts (`dbUpdate.waitForDatabase`).
+  See xref:configuration/database-update.adoc#wait[].
 * RabbitMQ subscriptions (`messaging.subscriptions`): queues, bindings, dead-letter and retry queues, and the Spring Cloud Stream configuration of an application that consumes events
   of an exchange.
   See xref:configuration/messaging.adoc#subscriptions[].

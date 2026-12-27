@@ -48,7 +48,8 @@ See xref:configuration/spring-configuration-files.adoc[] and
 xref:configuration/spring-configuration-files.adoc#secret-reader[].
 
 The {gloss_db-update-job} still reads `<cluster>-app` directly.
-It runs as a hook before the `ExternalSecret` may exist.
+It runs before Argo CD creates the `ExternalSecret`.
+See xref:configuration/database-update.adoc[].
 
 [[extensions, Extensions]]
 == Extensions
@@ -166,43 +167,16 @@ Every row that is not an object of an extension is suspect.
 === Order of the Extensions and the Database Update
 
 The operator creates the extensions after the cluster is ready and after the resource exists.
-The db-update job needs them before its first changeset that uses them.
-Argo CD gives the following guarantees, and only these:
+The {gloss_db-update-job} needs them before its first changeset that uses them.
+The chart ensures this order in two ways:
 
-* It applies the resources in the order of their sync waves, and it runs a `PreSync` hook before every other resource of
-  the sync.
-  A `PreSync` db-update job therefore runs before the `Database` resource of the same sync.
-  The job fails when a changeset needs an extension that the operator has not created yet.
-* A `Sync` hook with a sync wave runs after the resources of the earlier waves.
-  Argo CD waits for each resource of a wave to become healthy.
-  For a kind without a health check, this means only that the resource was applied.
-  The operator needs more time than that: it sets `status.applied: true` when the extension exists.
-* Argo CD has no health check for the kind `Database` that I could confirm.
-  Without one, the job may start before the extension exists.
+* The `Database` resource has the sync wave `postgres.extensionsSyncWave` (default `"1"`), and the job has a later one.
+  Argo CD waits for the operator in between if it has a health check for the kind `Database`.
+* The init container of the job waits until the database has the extensions.
 
-Use this order:
-
-. Set `postgres.extensionsSyncWave` (default `"1"`) lower than `dbUpdate.syncWave`, and set `dbUpdate.hook: Sync`
-  with `dbUpdate.syncWave: "2"`.
-. Add a health check for the kind `Database` in `argocd-cm`, so that Argo CD waits for the operator:
-+
-[source,yaml]
-----
-resource.customizations.health.postgresql.cnpg.io_Database: |
-  hs = {}
-  if obj.status ~= nil and obj.status.applied == true and obj.status.observedGeneration == obj.metadata.generation then
-    hs.status = "Healthy"
-    hs.message = "applied"
-  elseif obj.status ~= nil and obj.status.applied == false then
-    hs.status = "Degraded"
-    hs.message = obj.status.message
-  else
-    hs.status = "Progressing"
-    hs.message = "waiting for the operator"
-  end
-  return hs
-----
-. Without the health check, add the extension in one release and the changesets that use it in the next release.
+You need no further values.
+xref:configuration/database-update.adoc#order[Order] describes all waves, the health check, and the steps with plain
+Helm.
 
 A changeset that tries `CREATE EXTENSION` for an untrusted extension fails with `permission denied to create extension`.
 

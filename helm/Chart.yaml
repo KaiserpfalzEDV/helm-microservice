@@ -30,6 +30,9 @@ description: |
   * The PostgreSQL role "app" is no superuser (postInitApplicationSQL is empty) and the cluster has no superuser
     account (postgres.cluster.enableSuperuserAccess false, no Secret "<cluster>-superuser"). Existing clusters keep
     the right until "ALTER ROLE app NOSUPERUSER"; see the runbook in the PostgreSQL documentation.
+  * With postgres.enabled, the db-update job is an Argo CD Sync hook (dbUpdate.hook "" selects it), no PreSync hook: the
+    cluster and the extensions come first, then the job, then the application (sync waves). Its default Secret is
+    "<cluster>-app".
   * The RabbitMQ user and permission of the application move into the chart; remove a centrally
     created User/Permission of the same name before upgrading.
   * The NetworkPolicy "<fullname>-postgres" (cnpg.networkPolicy.enabled, default true) admits
@@ -66,6 +69,8 @@ description: |
   * PostgreSQL extensions (postgres.extensions): a CloudNativePG Database resource (1.31 or newer) for the existing database
     creates the extensions (also untrusted ones) without superuser rights for the application; the sync wave of the
     resource (postgres.extensionsSyncWave) and of the db-update job (dbUpdate.syncWave) can be set.
+  * The db-update job waits for the database (dbUpdate.waitForDatabase): the primary, the application account, and the
+    extensions, with a time limit.
   * RabbitMQ subscriptions (messaging.subscriptions): per entry the queue "<prefix>.<name>" (quorum for
     delivery group, stream for broadcast), one Binding per routing key from the source exchange, with group
     and deadLetter the dead-letter queue "<prefix>.<name>.dlq", with retry the retry exchange and the retry

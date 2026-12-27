@@ -13,6 +13,11 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "microservice.labels" . | nindent 4 }}
+  {{- with include "microservice.dbUpdate.applicationWave" . }}
+  # After the db-update job, and so after the cluster that generates the source Secret.
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   refreshInterval: {{ .Values.secrets.defaultRefreshInterval | default "30m" | quote }}
   secretStoreRef:

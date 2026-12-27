@@ -125,6 +125,7 @@ services it needs as options (ADR-002).
 | 005 | `005_rendering-checks.adoc` |
 | 006 | `006_releases-with-release-please-and-oci.adoc` |
 | 007 | `007_actuator-on-management-port.adoc` |
+| 008 | `008_order-of-the-database-update.adoc` |
 
 > This index MUST be kept in sync whenever an ADR is added, renamed, or superseded. Also update `_include.adoc`,
 > `_nav.adoc`, and `index.adoc` of the chapter.

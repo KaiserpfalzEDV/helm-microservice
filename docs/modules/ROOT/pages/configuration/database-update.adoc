@@ -1,0 +1,249 @@
+// Copyright (c) 2026 Roland T. Lichti
+// SPDX-License-Identifier: Apache-2.0
+= Database Update
+include::partial$config.adoc[]
+:description: The db-update job: order of cluster, extensions, schema, and application, timeouts, and troubleshooting.
+
+The {gloss_db-update-job} applies the Liquibase changelogs of the application before each rollout.
+This page describes when the job runs, how long it waits for the database, and what to do when it fails.
+xref:arc42:09_architecture_decisions/008_order-of-the-database-update.adoc[ADR-008] gives the reasons.
+
+== Enabling the Job
+
+Set `dbUpdate.enabled: true` and `dbUpdate.image`.
+The job reads the JDBC URL and the credentials from the Secret `dbUpdate.database.secretName`.
+With `postgres.enabled`, the default is the Secret `<cluster>-app` that {gloss_cnpg} generates.
+Otherwise, the default is `<fullname>-app`.
+The job runs as the application account and needs no superuser.
+
+See xref:configuration/data-images.adoc[] for changelogs in data images.
+
+[[order, Order]]
+== Order
+
+The application starts only after the job succeeded.
+The job starts only after the database is ready.
+
+[[order-argocd, Order with Argo CD]]
+=== Argo CD
+
+`dbUpdate.hook` selects the hook phase of Argo CD.
+The default `""` selects the phase that fits the database:
+
+[cols="<.<2,<.<1,<.<5a",options="header",frame="topbot",grid="rows"]
+|===
+| Database | Phase | Order
+
+| cluster of this chart (`postgres.enabled`)
+| `Sync`
+| by sync waves, see the next table
+
+| any other database
+| `PreSync`
+| before every resource of the sync; the database and its Secret must exist already
+|===
+
+A `PreSync` hook cannot wait for the cluster of this chart: Argo CD creates the cluster only after the hook succeeded.
+With `Sync`, the chart sets these sync waves:
+
+[cols="<.<1,<.<4a,<.<4a",options="header",frame="topbot",grid="rows"]
+|===
+| Wave | Resources | Argo CD continues when
+
+| `0`
+| the `Cluster` and everything else without a wave
+| CloudNativePG reports `Cluster in healthy state`: the primary runs, and the database, the role, and the Secret
+  `<cluster>-app` exist
+
+| `1`
+| the `Database` resource of `postgres.extensions` (`postgres.extensionsSyncWave`)
+| the operator has created the extensions; this needs a health check, see <<database-health>>
+
+| `2`
+| the db-update job (`dbUpdate.syncWave`)
+| the job succeeded
+
+| `3`
+| the `Deployment`, the `HorizontalPodAutoscaler`, the `Ingress`, and the `ExternalSecrets` `<fullname>-jdbc` and
+  `<fullname>-messaging`
+| ./.
+|===
+
+The order is the same for the first installation and for updates.
+Argo CD waits for a wave without a time limit, so a cluster that recovers from a backup may take hours.
+On an update, Argo CD waits only for the resources that the sync changes (with `ApplyOutOfSyncOnly=true`).
+
+An explicit `dbUpdate.syncWave` moves the job, and the application follows one wave later.
+Rendering fails when the job is not later than the cluster and the `Database` resource.
+
+`dbUpdate.hook: PreSync` stays possible for a cluster that exists already.
+Do not use it for the first installation.
+Rendering fails for `PreSync` together with `postgres.extensions`, because the job would wait for extensions that
+Argo CD requests only after the job.
+
+NOTE: A resource of an earlier wave that is `Degraded` fails the sync.
+CloudNativePG clusters are `Degraded` for a short time while the operator changes them, for example during a switchover.
+Configure `syncPolicy.retry` in the `Application`.
+The next attempt skips the resources that are in sync, and the job waits for the database itself.
+
+[[database-health, Health Check of the Database Resource]]
+=== Health Check of the Database Resource
+
+Argo CD has a built-in health check for the kind `Cluster`.
+The kind `Database` has one since Argo CD 3.6.0.
+For an older version, copy
+https://github.com/argoproj/argo-cd/blob/v3.6.0/resource_customizations/postgresql.cnpg.io/Database/health.lua[the check
+of Argo CD 3.6.0] into the ConfigMap `argocd-cm`, key `resource.customizations.health.postgresql.cnpg.io_Database`.
+
+The check reports a first failure of the operator as `Progressing`, not as `Degraded`.
+CloudNativePG tries again every 30 seconds, and a `Degraded` resource would end the sync at once.
+
+Without the check, Argo CD starts the job as soon as the `Database` resource exists.
+The job then waits for the extensions itself.
+
+[[order-helm, Order with Helm]]
+=== Plain Helm
+
+Helm has no waves.
+With the cluster of this chart, the job is a `post-install` and `pre-upgrade` hook.
+Otherwise, it is a `pre-install` and `pre-upgrade` hook.
+
+* *First installation with `postgres.enabled`.*
+  Helm creates the cluster and the application together, and it runs the job afterwards.
+  To keep the application from starting too early, install without pods first:
++
+--
+. Run `helm install` with `--set replicaCount=0 --set autoscaling.enabled=false`.
+. Wait until the command ends: the job has succeeded.
+. Run `helm upgrade` with your normal values.
+
+Do not use `--wait` or `--atomic` for an installation with application pods.
+Helm would wait for the pods before it runs the job, and the pods need the schema.
+Set `--timeout` higher than `dbUpdate.activeDeadlineSeconds`; the default of Helm is five minutes.
+--
+* *Upgrade.*
+  The job runs before Helm changes any resource.
+* *New extension.*
+  Helm changes the `Database` resource only after the job, so the job would wait in vain.
+  Run the upgrade with `dbUpdate.enabled: false` first, and then run it with the job.
+
+[[wait, Waiting for the Database]]
+== Waiting for the Database
+
+The init container `wait-for-database` guards the job in every case, with Argo CD and with Helm.
+It continues when all these conditions hold:
+
+* The server accepts a connection with the URL, the role, and the password of the Secret.
+* The connection reaches the primary and allows writes.
+* The database has each extension of `postgres.extensions` in the wanted schema and, if set, in the wanted version.
+  The container checks this only for the Secret of the cluster of this chart.
+
+The container only reads.
+It runs as the application account, with a read-only root file system and without Linux capabilities.
+It never prints the password.
+
+[cols="<.<4,<.<2,<.<6a",options="header",frame="topbot",grid="rows"]
+|===
+| Value | Default | Meaning
+
+| `dbUpdate.waitForDatabase.enabled`
+| `true`
+| Switches the init container on. Set `false` for a database that is not PostgreSQL.
+
+| `dbUpdate.waitForDatabase.image`
+| `ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie`
+| Image with `sh`, `psql`, and `timeout`.
+Use the image of your cluster, so that the nodes have it already.
+
+| `dbUpdate.waitForDatabase.timeoutSeconds`
+| `300`
+| Time until one attempt gives up.
+
+| `dbUpdate.waitForDatabase.intervalSeconds`
+| `5`
+| Pause between two connections.
+
+| `dbUpdate.backoffLimit`
+| `1`
+| Number of further attempts of the job.
+
+| `dbUpdate.activeDeadlineSeconds`
+| `900`
+| Limit of the whole job: all attempts, the wait, and the update.
+|===
+
+`dbUpdate.activeDeadlineSeconds` MUST be higher than
+`(dbUpdate.backoffLimit + 1) * dbUpdate.waitForDatabase.timeoutSeconds`; rendering fails otherwise.
+Kubernetes deletes the pod and its log at the deadline, so each attempt must be able to report its reason before.
+
+Raise both values when the database takes longer and Argo CD does not wait for it.
+One example is a recovery from a backup with plain Helm.
+Another is a major upgrade of PostgreSQL, which stops the cluster.
+
+[[troubleshooting, Troubleshooting]]
+== Troubleshooting
+
+Read the reason in the log of the init container:
+
+[source,shell]
+----
+kubectl -n <namespace> logs job/<fullname>-db-update -c wait-for-database
+----
+
+`kubectl describe pod` shows the last lines as the message of the terminated container.
+A failed wait has not changed the database.
+
+[cols="<.<4a,<.<6a",options="header",frame="topbot",grid="rows"]
+|===
+| Symptom | Cause and action
+
+| The pod stays in `CreateContainerConfigError`.
+| The Secret does not exist.
+Check `dbUpdate.database.secretName` and the status of the cluster.
+With `dbUpdate.hook: PreSync`, the cluster does not exist yet: remove the value.
+
+| `could not translate host name`
+| The Service of the cluster does not exist, or the name in the Secret is wrong.
+
+| `Connection refused`
+| No primary accepts connections.
+Check `kubectl get clusters.postgresql.cnpg.io` for a recovery, a restart, or a switchover.
+
+| `timeout expired` or `no answer within 15 s`
+| A NetworkPolicy blocks the job, or the server is overloaded.
+See xref:configuration/postgresql.adoc#network-access[].
+
+| `password authentication failed`
+| The Secret and the role differ, or the role does not exist.
+
+| `session is read-only`
+| The server is a standby or has `default_transaction_read_only`.
+Use the Service `<cluster>-rw`.
+
+| `the operator has not created these extensions yet`
+| Read `status.message` of the `Database` resource.
+Often the image of the cluster does not contain the extension or the version.
+With plain Helm or a `PreSync` hook, see <<order-helm>>.
+
+| `DeadlineExceeded` and no pod
+| The job reached `dbUpdate.activeDeadlineSeconds`.
+Either the Secret never appeared, or the update takes longer than the limit.
+
+| Argo CD stays in `Syncing` and waits for the `Database` or the `Cluster`.
+| Argo CD waits until the resource is healthy and starts no newer commit meanwhile.
+Read the message of the resource, terminate the sync, and sync again with the fix.
+
+| Argo CD fails with `one or more synchronization tasks completed unsuccessfully`.
+| A resource of an earlier wave was `Degraded`, for example an `ExternalSecret` with a wrong reference.
+The job has not started.
+Fix the resource and sync again.
+|===
+
+== Rendering Checks
+
+Run the rendering checks from the repository root:
+
+[source,shell]
+----
+bash helm/tests/render-db-update.sh
+----

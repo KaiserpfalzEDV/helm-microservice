@@ -61,6 +61,7 @@ See xref:configuration/data-images.adoc[].
 |[[db-update-job]]db-update Job
 |The Helm hook job that applies the database changes before the rollout.
 It runs with `dbUpdate.enabled` and reads the database Secret directly.
+See xref:configuration/database-update.adoc[].
 |===
 
 [[E,E]]E

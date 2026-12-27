@@ -304,6 +304,11 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "microservice.messaging.labels" . | nindent 4 }}
+  {{- with include "microservice.dbUpdate.applicationWave" . }}
+  # After the db-update job, and so after the User whose credentials it reads.
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   refreshInterval: {{ .Values.messaging.refreshInterval | default .Values.secrets.defaultRefreshInterval | default "30m" | quote }}
   secretStoreRef:
