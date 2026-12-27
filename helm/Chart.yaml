@@ -63,7 +63,7 @@ description: |
     as Messaging Topology Operator resources for the shared broker, the generated credentials
     "<user>-user-credentials" and application-messaging.yaml in the ConfigMap "<fullname>-messaging",
     activated in the application with the Spring profile "messaging" (combinable with "redis").
-  * PostgreSQL extensions (postgres.extensions): a CloudNativePG Database resource for the existing database
+  * PostgreSQL extensions (postgres.extensions): a CloudNativePG Database resource (1.31 or newer) for the existing database
     creates the extensions (also untrusted ones) without superuser rights for the application; the sync wave of the
     resource (postgres.extensionsSyncWave) and of the db-update job (dbUpdate.syncWave) can be set.
   * RabbitMQ subscriptions (messaging.subscriptions): per entry the queue "<prefix>.<name>" (quorum for

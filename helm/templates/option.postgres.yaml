@@ -305,6 +305,14 @@ spec:
 {{- $owner := dig "cluster" "initdb" "owner" "app" $.Values.postgres }}
 {{- $seen := dict }}
 {{- $schemas := list }}
+{{- /* Schemas of the application: the Liquibase schemas of the db-update job and postgres.applicationSchemas. */}}
+{{- $appSchemas := list $owner }}
+{{- range $.Values.postgres.applicationSchemas }}{{- $appSchemas = append $appSchemas (toString .) }}{{- end }}
+{{- range $.Values.dbUpdate.env }}
+{{- if has .name (list "LIQUIBASE_DEFAULT_SCHEMA" "SPRING_LIQUIBASE_DEFAULT_SCHEMA" "LIQUIBASE_LIQUIBASE_SCHEMA" "SPRING_LIQUIBASE_LIQUIBASE_SCHEMA") }}
+{{- $appSchemas = append $appSchemas (toString .value | lower) }}
+{{- end }}
+{{- end }}
 {{- range $index, $extension := . }}
 {{- $at := printf "postgres.extensions[%d]" $index }}
 {{- if not (and (kindIs "map" $extension) (kindIs "string" $extension.name) $extension.name) }}{{ fail (printf "%s.name is required" $at) }}{{ end }}
@@ -313,13 +321,21 @@ spec:
 {{- $_ := set $seen $extension.name true }}
 {{- if not (has (default "present" $extension.ensure) (list "present" "absent")) }}{{ fail (printf "%s.ensure %q is unknown: use present or absent (extension %q)" $at $extension.ensure $extension.name) }}{{ end }}
 {{- if and $extension.schema (not (regexMatch "^[a-z_][a-z0-9_]{0,62}$" (toString $extension.schema))) }}{{ fail (printf "%s.schema %q must be a lowercase SQL identifier of at most 63 characters (extension %q)" $at $extension.schema $extension.name) }}{{ end }}
-{{- if and $extension.schema (ne (default "present" $extension.ensure) "absent") (ne (toString $extension.schema) "public") (not (has (toString $extension.schema) $schemas)) }}
+{{- if ne (default "present" $extension.ensure) "absent" }}
+{{- /* A superuser runs the scripts of an extension. Whoever can create objects in its schema can plant functions or operators that the superuser then runs, so the schema must not belong to the application. */}}
+{{- if not $extension.schema }}{{ fail (printf "%s.schema is required (extension %q): without it the operator installs the extension in \"public\", where the database owner %q may create objects, so the application could plant functions that the superuser runs. Name a schema of its own, for example \"extensions\"" $at $extension.name $owner) }}{{ end }}
+{{- if eq (toString $extension.schema) "public" }}{{ fail (printf "%s.schema \"public\" is not allowed (extension %q): the database owner %q may create objects in it, so the application could plant functions that the superuser runs. Name a schema of its own, for example \"extensions\"" $at $extension.name $owner) }}{{ end }}
+{{- if has (toString $extension.schema) $appSchemas }}{{ fail (printf "%s.schema %q belongs to the application (its role or its Liquibase schema) (extension %q): the application may create objects there, so it could plant functions that the superuser runs. Name a schema of its own, for example \"extensions\"" $at $extension.schema $extension.name) }}{{ end }}
+{{- if not (has (toString $extension.schema) $schemas) }}
 {{- $schemas = append $schemas (toString $extension.schema) }}
+{{- end }}
 {{- end }}
 {{- end }}
 ---
 # Extensions of the database "{{ $database }}", created by the CloudNativePG operator as the superuser of the database
-# server, so the application account needs no superuser rights. The resource manages an existing database: the
+# server, so the application account needs no superuser rights. The schemas of the extensions belong to postgres: the
+# application account gets USAGE only (a role that can create objects there could plant functions that the superuser
+# runs in CREATE/ALTER EXTENSION; needs CloudNativePG 1.31 for schemas[].permissions). The resource manages an existing database: the
 # reclaim policy "retain" keeps the database when this resource is deleted, and the chart never sets "ensure" for
 # the database itself. The operator reconciles only the listed extensions and schemas.
 # noinspection KubernetesUnknownResourcesInspection
@@ -343,9 +359,17 @@ spec:
   {{- if $schemas }}
   schemas:
     {{- range $schemas }}
+    # Owned by postgres: the application gets USAGE and no CREATE.
     - name: {{ . }}
-      owner: {{ $owner | quote }}
+      owner: postgres
       ensure: present
+      permissions:
+        usage:
+          - name: {{ $owner | quote }}
+            type: grant
+        create:
+          - name: {{ $owner | quote }}
+            type: revoke
     {{- end }}
   {{- end }}
   extensions:

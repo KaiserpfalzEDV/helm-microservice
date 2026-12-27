@@ -58,8 +58,7 @@ postgres:
     - name: postgis
       schema: extensions
     - name: pg_trgm
-    - name: bloom
-      schema: public
+      schema: more_extensions
     - name: old_extension
       schema: old_schema
       ensure: absent
@@ -77,19 +76,22 @@ assert database["metadata"]["namespace"] == "torganized-play", database["metadat
 assert database["metadata"]["annotations"] == {"argocd.argoproj.io/sync-wave": "2"}, database["metadata"]
 assert database["spec"] == {
     "name": "app", "owner": "app", "cluster": {"name": "ext-test-db"}, "databaseReclaimPolicy": "retain",
-    "schemas": [{"name": "extensions", "owner": "app", "ensure": "present"}],
+    # The schemas belong to postgres: the application role gets USAGE, and its CREATE is revoked.
+    "schemas": [
+        {"name": name, "owner": "postgres", "ensure": "present",
+         "permissions": {"usage": [{"name": "app", "type": "grant"}], "create": [{"name": "app", "type": "revoke"}]}}
+        for name in ("extensions", "more_extensions")],
     "extensions": [
         {"name": "vector", "ensure": "present", "version": "0.8.0", "schema": "extensions"},
         {"name": "postgis", "ensure": "present", "schema": "extensions"},
-        {"name": "pg_trgm", "ensure": "present"},
-        {"name": "bloom", "ensure": "present", "schema": "public"},
+        {"name": "pg_trgm", "ensure": "present", "schema": "more_extensions"},
         {"name": "old_extension", "ensure": "absent", "schema": "old_schema"}]}, database["spec"]
 # The database itself is never dropped or recreated: no "ensure" at the top and the reclaim policy retains it.
 assert "ensure" not in database["spec"], database["spec"]
 PY
 
 # The default wave and a custom database and owner.
-render "$work/default-wave.yaml" --set 'postgres.extensions[0].name=vector' \
+render "$work/default-wave.yaml" --set 'postgres.extensions[0].name=vector' --set 'postgres.extensions[0].schema=ext' \
   --set postgres.cluster.initdb.database=dcis --set postgres.cluster.initdb.owner=dcis_owner
 python3 - "$work/default-wave.yaml" <<'PY' || fail "The Database resource must follow the initdb database and owner"
 import sys, yaml
@@ -97,7 +99,8 @@ docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
 database = next(d for d in docs if d["kind"] == "Database")
 assert database["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "1", database["metadata"]
 assert database["spec"]["name"] == "dcis" and database["spec"]["owner"] == "dcis_owner", database["spec"]
-assert "schemas" not in database["spec"], database["spec"]
+assert database["spec"]["schemas"][0]["owner"] == "postgres", database["spec"]
+assert database["spec"]["schemas"][0]["permissions"]["usage"] == [{"name": "dcis_owner", "type": "grant"}], database["spec"]
 PY
 
 # The db-update job may run in a later sync wave.
@@ -123,11 +126,33 @@ reject() {
   grep -qF -- "$message" "$work/error.txt" || fail "Error lacks '$message': $(cat "$work/error.txt")"
 }
 reject 'postgres.extensions[0].name is required' --set 'postgres.extensions[0].schema=extensions'
-reject 'is no extension name' --set 'postgres.extensions[0].name=bad name'
-reject 'is used twice in postgres.extensions' --set 'postgres.extensions[0].name=vector' --set 'postgres.extensions[1].name=vector'
+reject 'is no extension name' --set 'postgres.extensions[0].name=bad name' --set 'postgres.extensions[0].schema=extensions'
+reject 'is used twice in postgres.extensions' --set 'postgres.extensions[0].name=vector' \
+  --set 'postgres.extensions[0].schema=extensions' --set 'postgres.extensions[1].name=vector' \
+  --set 'postgres.extensions[1].schema=extensions'
 reject 'postgres.extensions[0].ensure "maybe" is unknown' --set 'postgres.extensions[0].name=vector' \
-  --set 'postgres.extensions[0].ensure=maybe'
+  --set 'postgres.extensions[0].schema=extensions' --set 'postgres.extensions[0].ensure=maybe'
 reject 'must be a lowercase SQL identifier' --set 'postgres.extensions[0].name=vector' \
   --set 'postgres.extensions[0].schema=Bad-Schema'
+
+# The schema of an extension must not let the application plant objects that a superuser runs: no schema (the operator
+# would use "public", which the database owner may write), "public", the schema named like the role, a Liquibase schema
+# of the db-update job, and a schema from postgres.applicationSchemas are rejected.
+reject 'postgres.extensions[0].schema is required (extension "vector")' --set 'postgres.extensions[0].name=vector'
+reject 'schema "public" is not allowed' --set 'postgres.extensions[0].name=vector' \
+  --set 'postgres.extensions[0].schema=public'
+reject 'belongs to the application' --set 'postgres.extensions[0].name=vector' --set 'postgres.extensions[0].schema=app'
+reject 'belongs to the application' --set 'postgres.extensions[0].name=vector' \
+  --set 'postgres.extensions[0].schema=dcis' --set dbUpdate.enabled=true --set dbUpdate.image.repository=x \
+  --set 'dbUpdate.env[0].name=LIQUIBASE_DEFAULT_SCHEMA' --set 'dbUpdate.env[0].value=dcis'
+reject 'belongs to the application' --set 'postgres.extensions[0].name=vector' \
+  --set 'postgres.extensions[0].schema=codex' --set 'postgres.applicationSchemas[0]=codex'
+# Removing an extension needs no schema.
+render "$work/absent.yaml" --set 'postgres.extensions[0].name=vector' --set 'postgres.extensions[0].ensure=absent'
+if grep -q 'schemas:' "$work/absent.yaml"; then fail "An absent extension must not create a schema"; fi
+# A schema that no application uses is fine, also next to a Liquibase schema.
+render "$work/other.yaml" --set 'postgres.extensions[0].name=vector' --set 'postgres.extensions[0].schema=extensions' \
+  --set dbUpdate.enabled=true --set dbUpdate.image.repository=x \
+  --set 'dbUpdate.env[0].name=LIQUIBASE_DEFAULT_SCHEMA' --set 'dbUpdate.env[0].value=dcis'
 
 echo "PostgreSQL extensions render successfully"

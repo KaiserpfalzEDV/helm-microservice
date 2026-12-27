@@ -23,9 +23,13 @@ created; an existing cluster keeps its roles, see the runbook in
 `postgres.extensions` (default empty, no resource) lists extensions, such as
 the untrusted `vector` and `postgis`: the chart renders a CloudNativePG
 `Database` resource `<cluster>-<database>-extensions` for the existing
-database (`name`, optional `schema`, `version`, `ensure`; the schema is created
-with the owner `postgres.cluster.initdb.owner`), and the operator creates the
-extensions as the server's superuser. The reclaim policy is `retain`: deleting
+database (`name`, `schema` (required), optional `version`, `ensure`; the schema
+is created with the owner `postgres`, the application role gets `USAGE` and no
+`CREATE`: whoever can create objects there could plant functions that the
+superuser runs in CREATE/ALTER EXTENSION; needs CloudNativePG 1.31), and the
+operator creates the extensions as the server's superuser. `public`, the schema
+named like the role, and the Liquibase schemas of the application are
+rejected. The reclaim policy is `retain`: deleting
 the resource never drops the database. The Postgres image must contain the
 extension. Argo CD applies the resource in the wave
 `postgres.extensionsSyncWave` (default `"1"`) but waits for the operator only

@@ -514,12 +514,18 @@ postgres:
   # as the superuser of the server, so untrusted extensions such as vector or postgis need no superuser rights for the
   # application account. The Postgres image must contain the extension. Default: none, no resource. The resource
   # never drops the database (databaseReclaimPolicy retain). Choose "schema" deliberately: the Torg systems keep
-  # nothing in "public". The operator creates the schema (owner: postgres.cluster.initdb.owner) when it is not "public".
+  # nothing in "public". "schema" is required: the operator creates the schema (owner postgres, the application role gets
+  # USAGE and no CREATE), so the application cannot plant objects that a superuser runs during CREATE/ALTER EXTENSION.
+  # Rendering fails for "public", for the schema of the db-update job (LIQUIBASE_DEFAULT_SCHEMA in dbUpdate.env), for
+  # postgres.applicationSchemas, and for the schema named like the application role. Needs CloudNativePG 1.31.
   extensions: []
   #- name: vector
-  #  schema: extensions   # optional; creates the schema
+  #  schema: extensions   # required (unless ensure: absent); the schema of the extension
   #  version: "0.8.0"     # optional; installs or updates to this version
   #  ensure: present      # present (default) or absent
+  # Further schemas of the application that no extension may use (the Liquibase schemas of the db-update job and the
+  # schema named like the application role are known already).
+  applicationSchemas: []
   # Argo CD sync wave of the Database resource. The cluster is wave 0. Argo CD applies the resource in this wave but
   # does not wait until the operator has created the extensions (status.applied), unless Argo CD has a health check for
   # the kind Database. The db-update job needs the extensions: see dbUpdate.syncWave.

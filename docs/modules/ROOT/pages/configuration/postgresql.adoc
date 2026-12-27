@@ -68,6 +68,7 @@ postgres:
       schema: extensions
       version: "0.8.0"
     - name: pg_trgm
+      schema: extensions
 ----
 
 [cols="<.<2,<.<2,<.<7a",options="header",frame="topbot",grid="rows"]
@@ -79,11 +80,13 @@ postgres:
 | Name of the extension.
 
 | `schema`
-| ./.
-| Schema of the extension.
-The chart adds the schema to the resource (`spec.schemas`) with the owner `postgres.cluster.initdb.owner`, so that the
-operator creates it before the extension.
-`public` needs no entry.
+| required
+| Schema of the extension; not needed with `ensure: absent`.
+The chart adds the schema to the resource (`spec.schemas`) with the owner `postgres`, so that the operator creates it
+before the extension.
+It grants `USAGE` to the application role (`postgres.cluster.initdb.owner`) and revokes its `CREATE`.
+Rendering fails for `public`, for the schema named like the application role, for the Liquibase schema of the
+db-update job (`LIQUIBASE_DEFAULT_SCHEMA` in `dbUpdate.env`), and for the schemas in `postgres.applicationSchemas`.
 
 | `version`
 | ./.
@@ -112,12 +115,52 @@ Follow these rules:
 * The Postgres image of the cluster must contain the extension.
   The operator cannot install files into the image.
   Use an image that ships the extension, for example through the `ClusterImageCatalog`.
-* Choose the schema deliberately.
-  The Torg systems keep nothing in `public`, so give the extension a schema of its own, for example `extensions`.
-  The application must find its objects: use the schema name in queries and types, or add the schema to the
-  `search_path` of the role.
+* Give the extension a schema of its own, for example `extensions`.
+  The Torg systems keep nothing in `public`.
+  The application must find the objects of the extension: use the schema name in queries and types, or add the schema
+  to the `search_path` of the role.
 * Objects of the extension belong to the superuser.
   The application uses them with the rights that the extension grants to everybody, or with a `GRANT`.
+
+[[extension-schema-security, Schema Ownership]]
+=== Schema Ownership
+
+A superuser runs the scripts of an extension during `CREATE EXTENSION` and `ALTER EXTENSION ... UPDATE`.
+A role that can create objects in the schema of the extension can plant functions or operators there that the script
+then calls with superuser rights.
+This would give the application a way back to superuser rights.
+The chart therefore keeps the schema away from the application:
+
+* *Automatic.* The schema belongs to `postgres`.
+  The application role gets `USAGE` and no `CREATE`.
+  It can use the types, functions, and operators of the extension, and it cannot create or replace anything in the
+  schema.
+  The operator creates the schema and the grants.
+  This needs `Database` with `spec.schemas[].permissions`, which CloudNativePG 1.31 introduced.
+* *Automatic.* Rendering fails when the schema is missing, `public`, the schema named like the role, a Liquibase schema
+  of the db-update job, or in `postgres.applicationSchemas`.
+  Without a schema, the operator installs the extension in the first schema of its search path, which is `public`.
+  Since PostgreSQL 15, `public` belongs to the role `pg_database_owner`, which is the database owner `app`, so the
+  application can create objects there.
+* *Manual, once.* A schema that already exists keeps its objects.
+  The operator sets the owner and the grants, but it does not look at what is inside.
+  Before you add an extension to an existing schema, check for objects that the application planted, and drop or replace
+  them:
++
+[source,sql]
+----
+SELECT p.oid::regprocedure AS function, pg_get_userbyid(p.proowner) AS owner
+  FROM pg_proc p
+  WHERE p.pronamespace = '<schema>'::regnamespace
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e');
+SELECT oprname, pg_get_userbyid(oprowner) FROM pg_operator WHERE oprnamespace = '<schema>'::regnamespace;
+----
++
+Every row that is not an object of an extension is suspect.
+* *Manual, optional.* For an extension that is already installed in `public` or in a schema of the application, move it:
+  `ALTER EXTENSION <name> SET SCHEMA <new schema>;` as the superuser, after you declared the new schema in
+  `postgres.extensions`.
+  Check that the application does not depend on the old name.
 
 [[extension-order, Order of the Extensions and the Database Update]]
 === Order of the Extensions and the Database Update
@@ -369,7 +412,8 @@ Every row, except the extensions and the objects of an extension, must show the 
   Leave extensions and their objects alone.
   Run the query of step 1 again until no foreign owner is left.
 . *Move the extensions.*
-  Add the extensions that the changesets or the application need to `postgres.extensions`, and remove the
+  Add the extensions that the changesets or the application need to `postgres.extensions`, each with a schema of its
+  own that `app` does not own (see <<extension-schema-security>>), and remove the
   `ALTER ROLE app WITH SUPERUSER` entry from `postgres.cluster.initdb.postInitApplicationSQL`.
   The entry has no effect on an existing cluster.
 . *Take the superuser right away.*
