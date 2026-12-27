@@ -46,6 +46,8 @@ Entries marked **Breaking** need an action before the upgrade.
   Configure `syncPolicy.retry` in the `Application`.
   With `dbUpdate.enabled` and a database that is not PostgreSQL, set `dbUpdate.waitForDatabase.enabled: false`.
   With a higher `dbUpdate.backoffLimit` or a lower `dbUpdate.activeDeadlineSeconds` than the default, check the limits.
+  Move `SPRING_DATASOURCE_URL` and similar entries from `dbUpdate.env` to `dbUpdate.database`.
+  A server that asks for `md5` needs `dbUpdate.waitForDatabase.requireAuth: scram-sha-256,md5`.
   With `postgres.enabled`, the default of `dbUpdate.database.secretName` is `<cluster>-app` instead of `<fullname>-app`.
   See xref:configuration/database-update.adoc[].
 * `postgres.injectEnvironment` no longer injects `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and

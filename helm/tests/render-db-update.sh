@@ -138,7 +138,8 @@ credentials = [{"name": "SPRING_DATASOURCE_URL", **reference("jdbc-uri")},
                {"name": "SPRING_DATASOURCE_USERNAME", **reference("username")},
                {"name": "SPRING_DATASOURCE_PASSWORD", **reference("password")}]
 assert update["env"][:3] == credentials, update["env"]
-assert container["env"] == credentials + [{"name": "WAIT_TIMEOUT_SECONDS", "value": "300"},
+assert container["env"] == credentials + [{"name": "REQUIRE_AUTH", "value": "scram-sha-256"},
+                                          {"name": "WAIT_TIMEOUT_SECONDS", "value": "300"},
                                           {"name": "WAIT_INTERVAL_SECONDS", "value": "5"}], container["env"]
 assert container["image"] == "ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie"
 assert container["securityContext"] == update["securityContext"] == {
@@ -162,6 +163,30 @@ assert wait()["image"] == "quay.io/example/psql:1" and wait()["imagePullPolicy"]
 assert {e["name"]: e.get("value") for e in wait()["env"]}["WAIT_TIMEOUT_SECONDS"] == "3600"
 assert {e["name"]: e.get("value") for e in wait()["env"]}["WAIT_INTERVAL_SECONDS"] == "30"
 assert job()["spec"]["activeDeadlineSeconds"] == 9000
+PY
+
+# TLS: both containers get the same settings and the CA, and no container gets the private key of the CA.
+render "$work/tls.yaml" "${cluster[@]}" --set dbUpdate.database.sslMode=verify-full \
+  --set dbUpdate.database.caSecretName=upd-test-db-ca --set 'dbUpdate.waitForDatabase.requireAuth=scram-sha-256\,md5'
+check "Both containers must get the TLS settings and the CA" "$work/tls.yaml" <<'PY'
+update = pod()["containers"][0]
+waiting, updating = ({e["name"]: e.get("value") for e in c["env"]} for c in (wait(), update))
+assert (waiting["DB_SSLMODE"], waiting["DB_SSLROOTCERT"]) == ("verify-full", "/etc/database-ca/ca.crt"), waiting
+assert waiting["REQUIRE_AUTH"] == "scram-sha-256,md5"
+prefix = "SPRING_DATASOURCE_HIKARI_DATASOURCEPROPERTIES_"
+assert (updating[prefix + "SSLMODE"], updating[prefix + "SSLROOTCERT"]) == ("verify-full", "/etc/database-ca/ca.crt")
+mount = {"name": "database-ca", "mountPath": "/etc/database-ca", "readOnly": True}
+assert mount in wait()["volumeMounts"] and mount in update["volumeMounts"]
+assert next(v for v in pod()["volumes"] if v["name"] == "database-ca")["secret"] == {
+    "secretName": "upd-test-db-ca", "items": [{"key": "ca.crt", "path": "ca.crt"}]}
+PY
+render "$work/require.yaml" "${cluster[@]}" --set dbUpdate.database.sslMode=require
+check "The sslmode require needs no CA" "$work/require.yaml" <<'PY'
+assert {e["name"]: e.get("value") for e in wait()["env"]}["DB_SSLMODE"] == "require"
+assert "database-ca" not in str(pod()) and "SSLROOTCERT" not in str(pod()["containers"][0]["env"] + wait()["env"])
+PY
+check "Without TLS settings, the db-updater keeps the defaults of the driver" "$work/wait.yaml" <<'PY'
+assert "DATASOURCEPROPERTIES" not in str(pod()) and "database-ca" not in str(pod())
 PY
 
 # The query for the extensions: only wanted extensions, quoted values, and only for the cluster of this release.
@@ -201,6 +226,15 @@ reject 'dbUpdate.activeDeadlineSeconds (600) must be higher than 600' "${cluster
   --set dbUpdate.activeDeadlineSeconds=600
 reject 'must be at least 1' "${cluster[@]}" --set dbUpdate.waitForDatabase.timeoutSeconds=0
 reject 'must be at least 1' "${cluster[@]}" --set dbUpdate.waitForDatabase.intervalSeconds=0
+reject 'dbUpdate.database.sslMode "strict" is unknown' "${cluster[@]}" --set dbUpdate.database.sslMode=strict
+reject 'dbUpdate.database.sslMode verify-ca needs dbUpdate.database.caSecretName' "${cluster[@]}" \
+  --set dbUpdate.database.sslMode=verify-ca
+reject 'dbUpdate.waitForDatabase.requireAuth must be' "${cluster[@]}" --set dbUpdate.waitForDatabase.requireAuth=password
+reject 'dbUpdate.waitForDatabase.requireAuth must be' "${cluster[@]}" --set dbUpdate.waitForDatabase.requireAuth=
+reject 'dbUpdate.env must not set SPRING_DATASOURCE_URL' "${cluster[@]}" \
+  --set 'dbUpdate.env[0].name=SPRING_DATASOURCE_URL' --set 'dbUpdate.env[0].value=jdbc:postgresql://other/app'
+reject 'dbUpdate.env must not set SPRING_DATASOURCE_HIKARI_DATASOURCEPROPERTIES_SSLMODE' "${cluster[@]}" \
+  --set 'dbUpdate.env[0].name=SPRING_DATASOURCE_HIKARI_DATASOURCEPROPERTIES_SSLMODE' --set 'dbUpdate.env[0].value=require'
 reject 'dbUpdate.waitForDatabase.image is required' "${cluster[@]}" --set dbUpdate.waitForDatabase.image=
 
 # The script against a stub of psql that answers with the lines of a file, one per call: "ok", "missing <text>",
@@ -208,6 +242,8 @@ reject 'dbUpdate.waitForDatabase.image is required' "${cluster[@]}" --set dbUpda
 mkdir "$work/bin"
 cat > "$work/bin/psql" <<'SH'
 #!/bin/sh
+if [ "$1" = "--version" ]; then echo "psql (PostgreSQL) ${STUB_VERSION:-19.0 (Debian 19.0-2)}"; exit 0; fi
+echo "$PGSSLMODE ${PGSSLROOTCERT:--} $PGCHANNELBINDING $PGREQUIREAUTH" >> "$STUB/tls"
 echo "$PGUSER $PGPASSWORD $PGTARGETSESSIONATTRS $*" >> "$STUB/calls"
 answer="$(sed -n "$(wc -l < "$STUB/calls")p" "$STUB/answers")"
 case "$answer" in
@@ -222,12 +258,13 @@ chmod +x "$work/bin/psql"
 run_wait() {
   printf '%s\n' "$1" > "$work/answers"
   : > "$work/calls"
+  : > "$work/tls"
   local status=0
   PATH="$work/bin:$PATH" STUB="$work" SPRING_DATASOURCE_USERNAME=app SPRING_DATASOURCE_PASSWORD='s3cret$x' \
     SPRING_DATASOURCE_URL="${2:-jdbc:postgresql://db-rw.ns:5432/app?password=s3cret&user=app}" \
-    WAIT_TIMEOUT_SECONDS=3 WAIT_INTERVAL_SECONDS=1 \
+    DB_SSLMODE="${3:-}" DB_SSLROOTCERT="${4:-}" REQUIRE_AUTH=scram-sha-256 WAIT_TIMEOUT_SECONDS=3 WAIT_INTERVAL_SECONDS=1 \
     sh "$chart/files/wait-for-database.sh" > "$work/log" 2>&1 || status=$?
-  if grep -q 's3cret' "$work/log"; then fail "The log must not contain the password"; fi
+  if grep -qE 's3cret|db-rw' "$work/log"; then fail "The log must not contain values of the URL"; fi
   return "$status"
 }
 
@@ -244,12 +281,55 @@ status=0
 run_wait $'hang\nerror refused\nerror refused\nerror refused\nerror refused' || status=$?
 test "$status" -eq 1 || fail "The script must give up with exit code 1, not $status"
 grep -q 'no answer within 15 s' "$work/log" || fail "The log must name a server that does not answer"
-grep -q 'ERROR: postgresql://db-rw.ns:5432/app is not ready after .* Last reason: refused' "$work/log" \
-  || fail "The last line must name the database and the reason: $(cat "$work/log")"
+grep -q 'ERROR: the database is not ready after .* Last reason: refused' "$work/log" \
+  || fail "The last line must name the reason: $(cat "$work/log")"
 
 status=0
 run_wait ok jdbc:mysql://db:3306/app || status=$?
 test "$status" -eq 2 || fail "Another database must end with exit code 2, not $status"
 test ! -s "$work/calls" || fail "Another database must not be contacted"
+
+# The TLS parameters of the JDBC URL reach psql with the meaning that they have for the JDBC driver.
+url="jdbc:postgresql://db-rw.ns:5432/app"
+touch "$work/ca.crt"
+encoded="$(printf '%s' "$work/ca.crt" | sed 's,/,%2F,g')"
+tls() {
+  local expected="$1"
+  shift
+  run_wait ok "$@" || fail "The script must accept $*: $(cat "$work/log")"
+  test "$(cat "$work/tls")" = "$expected scram-sha-256" || fail "TLS settings for $*: $(cat "$work/tls"), not $expected"
+}
+tls "prefer - prefer" "$url"
+tls "prefer - prefer" "$url?password=s3cret&ssl=false"
+tls "require - prefer" "$url?user=app&sslmode=require&password=s3cret"
+tls "require - prefer" "$url?sslmode=disable&sslmode=REQUIRE"
+tls "verify-full $work/ca.crt prefer" "$url?ssl=true&sslrootcert=$work/ca.crt"
+tls "verify-full $work/ca.crt prefer" "$url?ssl&sslrootcert=$encoded"
+tls "verify-ca $work/ca.crt require" "$url?sslmode=verify-ca&ssl=true&sslrootcert=$encoded&channelBinding=require"
+tls "disable - prefer" "$url?sslmode=disable&sslrootcert=/missing"
+# The settings of the chart, and the URL that wins over them.
+tls "verify-full $work/ca.crt prefer" "$url?password=s3cret" verify-full "$work/ca.crt"
+tls "require - prefer" "$url?sslmode=require" verify-ca
+tls "verify-full $work/ca.crt prefer" "$url?ssl=true" "" "$work/ca.crt"
+
+# A setting that the script cannot honour ends it before the first connection.
+refused() {
+  local status=0
+  run_wait ok "$@" || status=$?
+  test "$status" -eq 2 || fail "The script must refuse $* with exit code 2, not $status"
+  test ! -s "$work/calls" || fail "The script must not connect with $*"
+  grep -q '^ERROR: ' "$work/log" || fail "The script must name the reason for refusing $*"
+}
+for parameters in sslmode=strict sslmode= ssl=maybe ssl=true sslmode=verify-ca \
+    "ssl=true&sslrootcert=/missing/ca.crt" "sslmode=prefer&sslrootcert=/missing/ca.crt" sslrootcert=ca.crt \
+    "sslrootcert=%2Fa%20b" channelBinding=always sslcert=/tls.crt sslkey=/tls.key sslfactory=x.NonValidatingFactory \
+    sslNegotiation=direct SSLMODE=require gssEncMode=require requireAuth=md5 service=other PGHOST=other; do
+  refused "$url?user=app&$parameters"
+done
+refused "jdbc:postgresql://app:s3cret@db-rw.ns:5432/app"
+refused "$url" verify-full
+refused "$url" verify-full /missing/ca.crt
+STUB_VERSION=15.4 refused "$url"
+grep -q 'needs psql 16 or newer' "$work/log" || fail "An old psql ignores PGREQUIREAUTH and must be refused"
 
 echo "render-db-update: OK"

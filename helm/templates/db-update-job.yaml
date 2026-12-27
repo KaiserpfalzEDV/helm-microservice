@@ -3,7 +3,21 @@
 {{- $database := .Values.dbUpdate.database }}
 {{- $secretName := include "microservice.dbUpdate.secretName" . }}
 {{- $wait := .Values.dbUpdate.waitForDatabase }}
+{{- if not (has ($database.sslMode | default "") (list "" "disable" "allow" "prefer" "require" "verify-ca" "verify-full")) }}
+{{- fail (printf "dbUpdate.database.sslMode %q is unknown: use disable, allow, prefer, require, verify-ca, or verify-full" $database.sslMode) }}
+{{- end }}
+{{- if and (hasPrefix "verify-" ($database.sslMode | default "")) (not $database.caSecretName) }}
+{{- fail (printf "dbUpdate.database.sslMode %s needs dbUpdate.database.caSecretName" $database.sslMode) }}
+{{- end }}
 {{- if $wait.enabled }}
+{{- if not (has $wait.requireAuth (list "scram-sha-256" "scram-sha-256,md5" "md5")) }}
+{{- fail (printf "dbUpdate.waitForDatabase.requireAuth must be \"scram-sha-256\", \"scram-sha-256,md5\", or \"md5\", not %q" (toString $wait.requireAuth)) }}
+{{- end }}
+{{- range .Values.dbUpdate.env }}
+{{- if regexMatch "^SPRING_DATASOURCE_(URL|USERNAME|PASSWORD|HIKARI_(JDBCURL|USERNAME|PASSWORD|DATASOURCEPROPERTIES_.*))$" (upper .name) }}
+{{- fail (printf "dbUpdate.env must not set %s: the init container would connect in another way than the db-updater. Use dbUpdate.database, or set dbUpdate.waitForDatabase.enabled to false" .name) }}
+{{- end }}
+{{- end }}
 {{- if or (lt (int $wait.timeoutSeconds) 1) (lt (int $wait.intervalSeconds) 1) }}
 {{- fail "dbUpdate.waitForDatabase.timeoutSeconds and dbUpdate.waitForDatabase.intervalSeconds must be at least 1" }}
 {{- end }}
@@ -93,6 +107,16 @@ spec:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key: {{ $database.passwordKey }}
+            {{- with $database.sslMode }}
+            - name: DB_SSLMODE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $database.caSecretName }}
+            - name: DB_SSLROOTCERT
+              value: /etc/database-ca/ca.crt
+            {{- end }}
+            - name: REQUIRE_AUTH
+              value: {{ $wait.requireAuth | quote }}
             - name: WAIT_TIMEOUT_SECONDS
               value: {{ int $wait.timeoutSeconds | quote }}
             - name: WAIT_INTERVAL_SECONDS
@@ -109,6 +133,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if $database.caSecretName }}
+            - name: database-ca
+              mountPath: /etc/database-ca
+              readOnly: true
+            {{- end }}
       {{- end }}
       containers:
         - name: db-update
@@ -140,6 +169,15 @@ spec:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key: {{ $database.passwordKey }}
+            # Properties of the JDBC driver; parameters of the JDBC URL win over them.
+            {{- with $database.sslMode }}
+            - name: SPRING_DATASOURCE_HIKARI_DATASOURCEPROPERTIES_SSLMODE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $database.caSecretName }}
+            - name: SPRING_DATASOURCE_HIKARI_DATASOURCEPROPERTIES_SSLROOTCERT
+              value: /etc/database-ca/ca.crt
+            {{- end }}
             {{- with .Values.dbUpdate.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -148,6 +186,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if $database.caSecretName }}
+            - name: database-ca
+              mountPath: /etc/database-ca
+              readOnly: true
+            {{- end }}
             {{- range .Values.dataImages }}
             {{- if .dbUpdate }}
             - name: {{ required "dataImages[].name is required" .name }}
@@ -162,6 +205,15 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: {{ .Values.tmpSize }}
+        {{- with $database.caSecretName }}
+        # Only the certificate: the CA Secret of CloudNativePG also holds the private key.
+        - name: database-ca
+          secret:
+            secretName: {{ . }}
+            items:
+              - key: {{ $database.caKey }}
+                path: ca.crt
+        {{- end }}
         {{- range .Values.dataImages }}
         {{- if .dbUpdate }}
         # Data image (e.g. schema or data changelogs), mounted read-only as image volume.

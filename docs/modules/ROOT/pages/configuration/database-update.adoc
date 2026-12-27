@@ -140,7 +140,7 @@ It continues when all these conditions hold:
 
 The container only reads.
 It runs as the application account, with a read-only root file system and without Linux capabilities.
-It never prints the password.
+It never prints the JDBC URL or the password.
 
 [cols="<.<4,<.<2,<.<6a",options="header",frame="topbot",grid="rows"]
 |===
@@ -154,6 +154,12 @@ It never prints the password.
 | `ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie`
 | Image with `sh`, `psql`, and `timeout`.
 Use the image of your cluster, so that the nodes have it already.
+
+| `dbUpdate.waitForDatabase.requireAuth`
+| `scram-sha-256`
+| Authentication methods that the container accepts: `scram-sha-256`, `scram-sha-256,md5`, or `md5`.
+The container never sends the password in clear text.
+The image needs `psql` 16 or newer.
 
 | `dbUpdate.waitForDatabase.timeoutSeconds`
 | `300`
@@ -179,6 +185,57 @@ Kubernetes deletes the pod and its log at the deadline, so each attempt must be 
 Raise both values when the database takes longer and Argo CD does not wait for it.
 One example is a recovery from a backup with plain Helm.
 Another is a major upgrade of PostgreSQL, which stops the cluster.
+
+[[tls, Encrypted Connection]]
+== Encrypted Connection
+
+The init container never connects with less protection than the db-updater.
+Both use the parameters `ssl`, `sslmode`, and `sslrootcert` of the JDBC URL in the Secret, and then these values:
+
+[cols="<.<4,<.<2,<.<6a",options="header",frame="topbot",grid="rows"]
+|===
+| Value | Default | Meaning
+
+| `dbUpdate.database.sslMode`
+| `""`
+| `disable`, `allow`, `prefer`, `require`, `verify-ca`, or `verify-full`.
+Empty keeps the default of the JDBC driver, `prefer`: it encrypts if the server offers TLS, and it does not check the
+server.
+
+| `dbUpdate.database.caSecretName`
+| `""`
+| Secret with the CA certificate of the server.
+`verify-ca` and `verify-full` need it.
+
+| `dbUpdate.database.caKey`
+| `ca.crt`
+| Key of the certificate in the Secret.
+|===
+
+CloudNativePG always offers TLS.
+The recommended setting for the cluster of this chart checks the certificate and the host name:
+
+[source,yaml]
+----
+dbUpdate:
+  database:
+    sslMode: verify-full
+    caSecretName: <cluster>-ca
+----
+
+Use at least `require`.
+The job mounts only the certificate as `/etc/database-ca/ca.crt`, not the private key of the CA.
+
+These rules apply:
+
+* `ssl=true` without `sslmode` means `verify-full`, as in the JDBC driver.
+* The init container stops with exit code 2 and does not connect when it cannot honour a parameter.
+  Examples are an unknown `sslmode`, a client certificate (`sslcert`), and a CA file that does not exist in the container.
+* Rendering fails when `dbUpdate.env` sets the URL, the account, or driver properties of the data source.
+  The init container would then connect in another way than the db-updater.
+
+The values apply to the job only.
+The application reads its connection from the profile `jdbc`.
 
 [[troubleshooting, Troubleshooting]]
 == Troubleshooting
@@ -215,6 +272,18 @@ See xref:configuration/postgresql.adoc#network-access[].
 
 | `password authentication failed`
 | The Secret and the role differ, or the role does not exist.
+
+| `certificate verify failed` or `server certificate ... does not match host name`
+| The CA in `dbUpdate.database.caSecretName` did not sign the certificate of the server, or the host in the JDBC URL is
+not in the certificate.
+
+| `authentication method requirement ... failed`
+| The server asks for another method than `dbUpdate.waitForDatabase.requireAuth`.
+Store the password of the role as SCRAM, or allow `md5`.
+
+| `The script did not connect to the database` (exit code 2)
+| The container cannot honour a setting, see <<tls>>.
+The message names it.
 
 | `session is read-only`
 | The server is a standby or has `default_transaction_read_only`.

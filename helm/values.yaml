@@ -256,6 +256,9 @@ dbUpdate:
     # it. psql works with servers of the same and of older major versions.
     image: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie
     imagePullPolicy: IfNotPresent
+    # Authentication methods that the init container accepts, so that it never sends the password in clear text:
+    # "scram-sha-256", "scram-sha-256,md5", or "md5". The image needs psql 16 or newer.
+    requireAuth: scram-sha-256
     # The container fails with the last reason after this time. The job then tries again (backoffLimit). Raise it
     # together with activeDeadlineSeconds for a cluster that takes longer and that Argo CD does not wait for, e.g. a
     # recovery from a backup with plain Helm.
@@ -281,6 +284,14 @@ dbUpdate:
     jdbcUriKey: jdbc-uri
     usernameKey: username
     passwordKey: password
+    # TLS of the connection, for the init container and the db-updater: "" (default of the JDBC driver: prefer),
+    # disable, allow, prefer, require, verify-ca, or verify-full. Parameters of the JDBC URL win. "prefer" also accepts a
+    # server without TLS. CloudNativePG always offers TLS: use at least require, better verify-full.
+    sslMode: ""
+    # Secret with the CA certificate of the server, for CloudNativePG "<cluster>-ca"; required for verify-ca and
+    # verify-full. The job mounts only the certificate, as /etc/database-ca/ca.crt.
+    caSecretName: ""
+    caKey: ca.crt
   # Command and arguments of the container; empty keeps the entrypoint of the image. A db-updater that reads its
   # changelogs from data images (dataImages with dbUpdate: true) needs them on the classpath, e.g.
   #   command: [java, -XX:MaxRAMPercentage=75.0, "-Dloader.path=/schema,/data", -cp, /app.jar,

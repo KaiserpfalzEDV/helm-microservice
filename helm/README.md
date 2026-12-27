@@ -632,7 +632,9 @@ The init container `wait-for-database` (`dbUpdate.waitForDatabase`, PostgreSQL
 only) waits up to `timeoutSeconds` (default 300) until the primary accepts a
 read-write connection of the application account and the extensions exist.
 `dbUpdate.activeDeadlineSeconds` (default 900) must be higher than
-`(backoffLimit + 1) * timeoutSeconds`.
+`(backoffLimit + 1) * timeoutSeconds`. It uses the TLS settings of the
+db-updater: the JDBC URL, then `dbUpdate.database.sslMode` (recommended:
+`verify-full`) and `dbUpdate.database.caSecretName` (`<cluster>-ca`).
 
 `docs/modules/ROOT/pages/configuration/database-update.adoc` describes the
 first installation with plain Helm, the health check of Argo CD for the kind

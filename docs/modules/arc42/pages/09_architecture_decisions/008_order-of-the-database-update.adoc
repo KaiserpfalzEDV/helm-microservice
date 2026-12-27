@@ -49,6 +49,8 @@ Helm has no waves.
 . An init container waits until the primary accepts a read-write connection of the application account and the
   extensions exist.
   It has a time limit, and it names the last reason when it gives up.
+. The init container connects with the TLS settings of the db-updater, or not at all.
+  It accepts no authentication method that sends the password in clear text.
 . Values that would let the job wait for a later resource stop the rendering.
 . With Helm, the job is a `post-install` hook when the chart creates the cluster, otherwise a `pre-install` hook.
   In both cases it is also a `pre-upgrade` hook.
