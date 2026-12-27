@@ -80,7 +80,10 @@ assert main["durable"] is True and main["autoDelete"] is False and main["vhost"]
 assert main["arguments"] == {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "torg-codex.dcis-events.dlq"}, main
 assert main["rabbitmqClusterReference"] == cluster, main
 dlq = spec("Queue", "sub-test-torg-codex-dcis-events-dlq")
-assert dlq["name"] == "torg-codex.dcis-events.dlq" and dlq["type"] == "quorum" and "arguments" not in dlq, dlq
+assert dlq["name"] == "torg-codex.dcis-events.dlq" and dlq["type"] == "quorum", dlq
+# A quorum queue drops a message at its delivery limit unless it dead-letters: high limit, then the parking queue.
+assert dlq["arguments"] == {"x-delivery-limit": 1000, "x-dead-letter-exchange": "torg-codex.dcis-events.retry",
+                            "x-dead-letter-routing-key": "torg-codex.dcis-events.parked"}, dlq
 
 # Retry: one direct exchange, five queues with the TTL in milliseconds back to the main queue, one binding each.
 retry_exchange = spec("Exchange", "sub-test-torg-codex-dcis-events-retry")
@@ -148,10 +151,13 @@ assert "stream" not in config["spring"]["rabbitmq"], config
 stream = config["spring"]["cloud"]["stream"]
 assert stream["bindings"] == {
     "dcis-events-in-0": {"destination": "dcis.events", "group": "torg-codex.dcis-events"},
+    "dcis-events-dlq-in-0": {"destination": "torg-codex.dcis-events.dlq", "group": "torg-codex.dcis-events.dlq",
+                             "consumer": {"max-attempts": 1}},
     "cluster-events-in-0": {"destination": "torg-codex.events", "group": "torg-codex.cluster-events"}}, stream
 common = {"declare-exchange": False, "bind-queue": False, "queue-name-group-only": True, "auto-bind-dlq": False}
 assert stream["rabbit"]["bindings"] == {
     "dcis-events-in-0": {"consumer": common},
+    "dcis-events-dlq-in-0": {"consumer": {**common, "acknowledge-mode": "MANUAL", "prefetch": 1}},
     "cluster-events-in-0": {"consumer": {**common, "prefetch": 100, "requeue-rejected": False}}}, stream
 subs = config["torg"]["events"]["subscriptions"]
 assert subs["dcis-events"] == {
@@ -221,6 +227,7 @@ messaging:
       routingKeys: ["dcis.#"]
     - name: nopark
       exchange: dcis.events
+      deadLetterDeliveryLimit: 50
       retry:
         park: false
         delays: ["1s"]
@@ -246,6 +253,9 @@ assert sorted(queues) == sorted([
     "sub-test-torg-codex-quick-parked", "sub-test-torg-codex-quick-retry-1", "sub-test-torg-codex-quick-retry-2", "sub-test-torg-codex-quick-retry-3"]), sorted(queues)
 assert "arguments" not in queues["sub-test-torg-codex-plain"], queues["sub-test-torg-codex-plain"]
 assert queues["sub-test-torg-codex-norretry"]["arguments"]["x-dead-letter-routing-key"] == "torg-codex.norretry.dlq"
+assert queues["sub-test-torg-codex-norretry-dlq"]["arguments"] == {"x-delivery-limit": 1000}, queues["sub-test-torg-codex-norretry-dlq"]
+assert queues["sub-test-torg-codex-nopark-dlq"]["arguments"] == {"x-delivery-limit": 50}, queues["sub-test-torg-codex-nopark-dlq"]
+assert queues["sub-test-torg-codex-quick-dlq"]["arguments"]["x-dead-letter-routing-key"] == "torg-codex.quick.parked"
 assert queues["sub-test-torg-codex-quick"]["arguments"] == {
     "x-dead-letter-exchange": "", "x-dead-letter-routing-key": "custom.dlq", "x-delivery-limit": 5}, queues["sub-test-torg-codex-quick"]
 assert [queues[f"sub-test-torg-codex-quick-retry-{n}"]["arguments"]["x-message-ttl"] for n in (1, 2, 3)] == [500, 90000, 86400000]
@@ -280,6 +290,15 @@ config = yaml.safe_load(content)
 assert "stream" not in config["spring"]["rabbitmq"], config
 consumers = config["spring"]["cloud"]["stream"]["rabbit"]["bindings"]
 assert "prefetch" not in consumers["plain-in-0"]["consumer"], consumers
+dlq_consumer = {"declare-exchange": False, "bind-queue": False, "queue-name-group-only": True, "auto-bind-dlq": False,
+                "acknowledge-mode": "MANUAL", "prefetch": 1}
+assert consumers["quick-dlq-in-0"] == {"consumer": dlq_consumer}, consumers
+assert consumers["nopark-dlq-in-0"] == {"consumer": dlq_consumer}, consumers
+assert sorted(b for b in consumers if b.endswith("-dlq-in-0")) == ["nopark-dlq-in-0", "quick-dlq-in-0"], consumers
+bound = config["spring"]["cloud"]["stream"]["bindings"]
+assert bound["quick-dlq-in-0"] == {"destination": "torg-codex.quick.dlq", "group": "torg-codex.quick.dlq",
+                                   "consumer": {"max-attempts": 1}}, bound
+assert "consumer" not in bound["quick-in-0"] and "function" not in config["spring"]["cloud"], config["spring"]["cloud"]
 assert consumers["fan-in-0"]["consumer"]["prefetch"] == 20, consumers
 subs = config["torg"]["events"]["subscriptions"]
 assert "dead-letter-queue" not in subs["plain"] and "retry" not in subs["plain"], subs["plain"]
@@ -326,6 +345,13 @@ reject 'maxAge "ten" must be a number' \
   --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
   --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].delivery=broadcast' \
   --set 'messaging.subscriptions[0].maxAge=ten'
+reject 'deadLetterDeliveryLimit is only for delivery group' \
+  --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
+  --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].delivery=broadcast' \
+  --set 'messaging.subscriptions[0].deadLetterDeliveryLimit=10'
+reject 'deadLetterDeliveryLimit 0 must be a positive number' \
+  --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
+  --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].deadLetterDeliveryLimit=0'
 reject 'prefetch is only for delivery broadcast' \
   --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
   --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].prefetch=10'

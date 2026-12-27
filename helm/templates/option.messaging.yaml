@@ -139,7 +139,9 @@ spec:
 {{- if and (eq $delivery "group") (or (not (hasKey $subscription "deadLetter")) $subscription.deadLetter) }}
 ---
 # Dead-letter queue of the subscription "{{ $subscription.name }}": rejected messages arrive here through the default
-# exchange, which needs no exchange resource and no permission of the application.
+# exchange, which needs no exchange resource and no permission of the application. A quorum queue drops a message
+# silently at the delivery limit unless it has a dead-letter exchange: the limit is high and, with parking, the queue
+# dead-letters to the parking queue through the retry exchange.
 # noinspection KubernetesUnknownResourcesInspection
 kind: Queue
 # noinspection KubernetesUnknownResourcesInspection
@@ -154,6 +156,12 @@ spec:
   type: quorum
   durable: true
   autoDelete: false
+  arguments:
+    x-delivery-limit: {{ int (default 1000 $subscription.deadLetterDeliveryLimit) }}
+    {{- if (include "microservice.messaging.subscriptionRetry" $subscription | fromJson).park }}
+    x-dead-letter-exchange: {{ printf "%s.retry" $queue | quote }}
+    x-dead-letter-routing-key: {{ printf "%s.parked" $queue | quote }}
+    {{- end }}
   rabbitmqClusterReference:
     {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
 {{- end }}

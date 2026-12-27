@@ -96,6 +96,11 @@ The chart creates one `Binding` for each pattern.
 | `group` only.
 Creates the dead-letter queue `<prefix>.<name>.dlq`.
 
+| `deadLetterDeliveryLimit`
+| `1000`
+| `group` only.
+Delivery limit (`x-delivery-limit`) of the dead-letter queue, see <<group-delivery>>.
+
 | `retry.enabled`
 | `true`
 | `group` with `deadLetter` only.
@@ -132,6 +137,7 @@ The rendering fails with a message that names the value for a missing `name`, `e
 an invalid delay, and a `messaging.queues` or `messaging.exchanges` entry that has the name of a resource of the
 subscription.
 
+[[group-delivery, Group Delivery]]
 === Group Delivery
 
 The `Queue` `<prefix>.<name>` has the type `quorum`, because only quorum queues are replicated on the three nodes of the
@@ -142,6 +148,17 @@ The queue arguments `x-dead-letter-exchange: ""` and `x-dead-letter-routing-key:
 exchange of the broker.
 Dead-lettering is a task of the broker and needs no permission of the application, so the chart needs no extra
 exchange for it.
+
+A quorum queue counts the deliveries of each message and, at the delivery limit (`x-delivery-limit`, `20` by default
+since RabbitMQ 4.0), dead-letters the message or, without a dead-letter exchange, drops it without a trace.
+The main queue has a dead-letter exchange, so a message that reaches the limit arrives in the dead-letter queue and is not
+lost.
+The dead-letter queue has the high limit `deadLetterDeliveryLimit` (default `1000`).
+With `retry.park`, it also dead-letters through the retry exchange to the parking queue
+(`x-dead-letter-exchange: <prefix>.<name>.retry`, `x-dead-letter-routing-key: <prefix>.<name>.parked`), so even a message
+that reaches this limit is parked and not dropped.
+The retry queues and the parking queue have no consumers, so their messages never reach a limit.
+{rabbitmq-quorum-queues}
 
 With `retry.enabled`, a component of the application reads the dead-letter queue and republishes each message to the
 retry exchange `<prefix>.<name>.retry` (type `direct`) with the routing key `<prefix>.<name>.retry.<n>`, where `<n>`
@@ -219,6 +236,24 @@ For each subscription, `application-messaging.yaml` contains these properties.
 | `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.auto-bind-dlq`
 | `false`
 
+| `spring.cloud.stream.bindings.<name>-dlq-in-0.destination`, `.group`
+| `<queue>.dlq` for both, with `retry.enabled`
+
+| `spring.cloud.stream.bindings.<name>-dlq-in-0.consumer.max-attempts`
+| `1`, with `retry.enabled`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-dlq-in-0.consumer.declare-exchange`, `.bind-queue`, `.auto-bind-dlq`
+| `false`, with `retry.enabled`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-dlq-in-0.consumer.queue-name-group-only`
+| `true`, with `retry.enabled`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-dlq-in-0.consumer.acknowledge-mode`
+| `MANUAL`, with `retry.enabled`
+
+| `spring.cloud.stream.rabbit.bindings.<name>-dlq-in-0.consumer.prefetch`
+| `1`, with `retry.enabled`
+
 | `spring.cloud.stream.rabbit.bindings.<name>-in-0.consumer.prefetch`
 | `prefetch` (default `100`), for `broadcast` only
 
@@ -241,6 +276,9 @@ For each subscription, `application-messaging.yaml` contains these properties.
 | `<queue>.parked` for both, with `retry.park`
 |===
 
+The binding `<name>-dlq-in-0` is the consumer of the dead-letter queue for the component that retries.
+It has the function `<name>-dlq`, which the application registers itself; the chart writes no `spring.cloud.function.definition`.
+The chart sets no `max-attempts` and no `republish-to-dlq` on the main binding `<name>-in-0`.
 The `group` is the complete queue name, because `queue-name-group-only: true` makes the binder consume from the queue
 named like the `group`.
 Without it, the binder would use `<destination>.<group>`.

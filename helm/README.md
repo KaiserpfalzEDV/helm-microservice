@@ -458,6 +458,11 @@ required) renders:
   `x-dead-letter-routing-key: <prefix>.<name>.dlq` on the main queue. The
   default exchange needs no exchange resource and no permission of the
   application, because the broker dead-letters.
+* The dead-letter queue has `x-delivery-limit` (`deadLetterDeliveryLimit`, default
+  1000), because a quorum queue drops a message silently at the limit (20 by
+  default); with `retry.park` it dead-letters through the retry exchange to the
+  parking queue. The main queue dead-letters to the dead-letter queue, so its
+  limit loses nothing.
 * With `retry.enabled` (default `true`; `retry.delays`, default `5s`, `26s`,
   `2m15s`, `11m35s`, `1h`): the direct `Exchange` `<prefix>.<name>.retry` and
   one quorum `Queue` `<prefix>.<name>.retry.<n>` per delay, with
@@ -482,7 +487,9 @@ required) renders:
   `torg.events.subscriptions.<name>.exchange`, `.delivery`, `.queue`,
   `.routing-keys`, with `deadLetter` also `.dead-letter-queue` and
   `.retry.enabled`, `.retry.exchange`, `.retry.queue-prefix`, and
-  `.retry.delays` (ISO 8601, for example `PT2M15S`), and with `retry.park` also
+  `.retry.delays` (ISO 8601, for example `PT2M15S`), the binding `<n>-dlq-in-0`
+  of the dead-letter queue (`destination` and `group` `<q>.dlq`, `max-attempts: 1`,
+  `acknowledge-mode: MANUAL`, `prefetch: 1`, no declarations), and with `retry.park` also
   `.retry.parking-queue` and `.retry.parking-routing-key` (both `<prefix>.<name>.parked`).
 * With `monitor.enabled`, the `PrometheusRule` `<fullname>-messaging`:
   `MessagingRetriedRepeatedly` (a retry queue above

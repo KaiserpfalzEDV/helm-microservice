@@ -116,7 +116,7 @@ unless retry.enabled is false. "park" (retry.park, default true) is true only wi
 
 {{/*
 Stops the rendering with a message that names the value when messaging.subscriptions is invalid: a missing or malformed
-name, exchange, or routingKeys, an unknown delivery, deadLetter, maxAge, or prefetch on the wrong delivery, a malformed maxAge, a
+name, exchange, or routingKeys, an unknown delivery, deadLetter, deadLetterDeliveryLimit, maxAge, or prefetch on the wrong delivery, a malformed maxAge, a
 duplicate name, a retry that does not fit the subscription or has no valid delay, or a queue or exchange of
 messaging.queues and messaging.exchanges with the name of a queue or exchange that the subscription creates itself.
 */}}
@@ -142,6 +142,8 @@ messaging.queues and messaging.exchanges with the name of a queue or exchange th
 {{- if and (eq $delivery "group") (hasKey $sub "maxAge") }}{{ fail (printf "%s.maxAge is only for delivery broadcast (subscription %q)" $at $sub.name) }}{{ end -}}
 {{- if and (eq $delivery "group") (hasKey $sub "prefetch") }}{{ fail (printf "%s.prefetch is only for delivery broadcast (subscription %q)" $at $sub.name) }}{{ end -}}
 {{- if and (hasKey $sub "prefetch") (not (and (or (kindIs "int64" $sub.prefetch) (kindIs "float64" $sub.prefetch)) (gt (int64 $sub.prefetch) (int64 0)))) }}{{ fail (printf "%s.prefetch %v must be a positive number (subscription %q)" $at $sub.prefetch $sub.name) }}{{ end -}}
+{{- if and (eq $delivery "broadcast") (hasKey $sub "deadLetterDeliveryLimit") }}{{ fail (printf "%s.deadLetterDeliveryLimit is only for delivery group (subscription %q)" $at $sub.name) }}{{ end -}}
+{{- if and (hasKey $sub "deadLetterDeliveryLimit") (not (and (or (kindIs "int64" $sub.deadLetterDeliveryLimit) (kindIs "float64" $sub.deadLetterDeliveryLimit)) (gt (int64 $sub.deadLetterDeliveryLimit) (int64 0)))) }}{{ fail (printf "%s.deadLetterDeliveryLimit %v must be a positive number (subscription %q)" $at $sub.deadLetterDeliveryLimit $sub.name) }}{{ end -}}
 {{- if and (hasKey $sub "maxAge") (not (regexMatch "^[0-9]+[YMDhms]$" (toString $sub.maxAge))) }}{{ fail (printf "%s.maxAge %q must be a number and one unit of Y, M, D, h, m, or s, e.g. 10m (subscription %q)" $at $sub.maxAge $sub.name) }}{{ end -}}
 {{- $queue := include "microservice.messaging.subscriptionQueue" (dict "root" $ "name" $sub.name) -}}
 {{- if or (hasKey $queues $queue) (hasKey $queues (printf "%s.dlq" $queue)) }}{{ fail (printf "messaging.queues declares %q, which the subscription %q creates itself" $queue $sub.name) }}{{ end -}}
@@ -206,6 +208,13 @@ spring:
         {{ .name }}-in-0:
           destination: {{ .exchange | quote }}
           group: {{ $queue | quote }}
+{{- if (include "microservice.messaging.subscriptionRetry" . | fromJson).enabled }}
+        {{ .name }}-dlq-in-0:
+          destination: {{ printf "%s.dlq" $queue | quote }}
+          group: {{ printf "%s.dlq" $queue | quote }}
+          consumer:
+            max-attempts: 1
+{{- end }}
 {{- end }}
       rabbit:
         bindings:
@@ -219,6 +228,16 @@ spring:
 {{- if eq (default "group" .delivery) "broadcast" }}
               prefetch: {{ default 100 .prefetch }}
               requeue-rejected: false
+{{- end }}
+{{- if (include "microservice.messaging.subscriptionRetry" . | fromJson).enabled }}
+          {{ .name }}-dlq-in-0:
+            consumer:
+              declare-exchange: false
+              bind-queue: false
+              queue-name-group-only: true
+              auto-bind-dlq: false
+              acknowledge-mode: MANUAL
+              prefetch: 1
 {{- end }}
 {{- end }}
 torg:

@@ -462,7 +462,7 @@ messaging:
   # gets the Spring Cloud Stream binding "<name>-in-0" and torg.events.subscriptions.<name>. The chart does not create the
   # source exchange: the publisher creates it; for an exchange of this application list it in "exchanges". Rendering
   # fails for a missing or invalid name, exchange, or routingKeys, an unknown delivery, a duplicate name, a name that
-  # collides with "queues", deadLetter, maxAge, or prefetch on the wrong delivery, and a malformed maxAge.
+  # collides with "queues", deadLetter, deadLetterDeliveryLimit, maxAge, or prefetch on the wrong delivery, and a malformed maxAge.
   subscriptions: []
   #- name: dcis-events         # required; lowercase letters, digits and dashes; the binding is "<name>-in-0"
   #  exchange: dcis.events     # required; the source exchange (topic exchange of the publisher)
@@ -471,6 +471,7 @@ messaging:
   #    - dcis.mission.*
   #    - dcis.user-profile.#
   #  deadLetter: true          # group only, default true: dead-letter queue "<prefix>.<name>.dlq" through the default exchange
+  #  deadLetterDeliveryLimit: 1000  # group only, default 1000: x-delivery-limit of the dead-letter queue
   #  maxAge: 1h                # broadcast only, default 1h: retention of the stream (x-max-age, e.g. 10m, 1h, 7D)
   #  prefetch: 100             # broadcast only, default 100: consumer prefetch (a stream over AMQP 0-9-1 needs one)
   #  retry:                    # group with deadLetter only; enabled by default
