@@ -101,6 +101,11 @@ Creates the dead-letter queue `<prefix>.<name>.dlq`.
 | `group` with `deadLetter` only.
 Creates the retry exchange and the retry queues.
 
+| `retry.park`
+| `true`
+| With `retry.enabled` only.
+Creates the parking queue `<prefix>.<name>.parked`.
+
 | `retry.delays`
 | `5s`, `26s`, `2m15s`, `11m35s`, `1h`
 | One retry queue for each delay.
@@ -145,7 +150,12 @@ Each retry queue `<prefix>.<name>.retry.<n>` is a quorum queue without consumers
 It has `x-message-ttl` (the delay in milliseconds) and dead-letters through the default exchange with the routing key
 `<prefix>.<name>` back to the main queue.
 A message waits for its delay and then returns.
-After the last delay, the component logs the message as an error and drops it.
+After the last delay, the component logs the message as an error, with metadata only, and parks it.
+With `retry.park` (default), the chart also creates the quorum queue `<prefix>.<name>.parked` without TTL and without
+dead-lettering, bound to the retry exchange with the routing key `<prefix>.<name>.parked`.
+The application parks a message by publishing it to the retry exchange with this routing key, which its write permission
+on the prefix covers.
+Nobody consumes the parking queue, and the message stays there until somebody replays it, see <<replay>>.
 Quorum queues support the message TTL and dead-lettering since RabbitMQ 3.10.
 {rabbitmq-quorum-queues}
 
@@ -226,6 +236,9 @@ For each subscription, `application-messaging.yaml` contains these properties.
 
 | `torg.events.subscriptions.<name>.retry.exchange`, `.queue-prefix`, `.delays`
 | `<queue>.retry`, `<queue>.retry.`, and the delays as ISO 8601 durations such as `PT2M15S`, with `retry.enabled`
+
+| `torg.events.subscriptions.<name>.retry.parking-queue`, `.parking-routing-key`
+| `<queue>.parked` for both, with `retry.park`
 |===
 
 The `group` is the complete queue name, because `queue-name-group-only: true` makes the binder consume from the queue
@@ -256,10 +269,18 @@ The broker exports it in the family `queue_coarse_metrics` of `/metrics/detailed
 (default `1m`).
 The alert works while the application is down.
 
+| `MessagingParkedMessages`
+| `warning`
+| A parking queue holds messages for `messaging.alerts.parkedFor` (default `5m`).
+The messages failed after the last retry and wait for a manual replay.
+
 | `MessagingDeadLetterDropped`
 | `messaging.alerts.droppedSeverity` (default `critical`)
 | The application counter `torg_events_dead_letter_dropped_total` of the release increased within 15 minutes.
 A dropped message is lost.
+With `retry.park`, the application drops nothing unless parking itself fails, for example because the broker refuses
+the publish.
+Without `retry.park`, the application drops every message after the last retry.
 
 | `MessagingDeadLetterQueueNotEmpty`
 | `warning`
@@ -270,6 +291,26 @@ The component that reads the queue does not run, or `retry.enabled` is `false` a
 The queue `<prefix>.<name>.retry.<n>` holds the messages that wait for their n-th retry.
 Plot `rabbitmq_detailed_queue_messages` by `queue` to see the dead letters separated by the number of retries.
 The chart ships no Grafana dashboard.
+
+[[replay, Replaying Parked Messages]]
+=== Replaying Parked Messages
+
+Fix the cause of the failure before you replay, because a message that fails again runs through all retries again.
+Move the messages from `<prefix>.<name>.parked` to the main queue `<prefix>.<name>` in the RabbitMQ management UI:
+
+. Open the queue `<prefix>.<name>.parked` in the management UI and read a few messages with **Get messages** (mode
+  **Nack message requeue true**) to check them.
+. Use the plugin `rabbitmq_shovel_management` (**Admin**, **Shovel Management**) with an administrator account.
+  The broker must enable the plugin, and the chart does not.
+  Create a dynamic shovel with source queue `<prefix>.<name>.parked`, destination queue `<prefix>.<name>`, and
+  **Delete after** `queue-length`.
+. Wait until the parking queue is empty.
+  The shovel then deletes itself, and the alert `MessagingParkedMessages` resolves.
+
+Without the plugin, use the HTTP API of the broker: `GET /api/queues/<vhost>/<queue>/get` takes messages, and
+`POST /api/exchanges/<vhost>/amq.default/publish` with the routing key `<prefix>.<name>` publishes them again.
+Do this by hand only for a few messages.
+{rabbitmq-access-control}
 
 === Examples
 

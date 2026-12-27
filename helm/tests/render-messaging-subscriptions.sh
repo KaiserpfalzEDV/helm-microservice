@@ -96,6 +96,14 @@ for number, millis in enumerate(ttl, 1):
         "source": "torg-codex.dcis-events.retry", "destination": f"torg-codex.dcis-events.retry.{number}",
         "destinationType": "queue", "routingKey": f"torg-codex.dcis-events.retry.{number}"}, binding
 
+# Parking queue: no TTL, no dead-lettering, bound to the retry exchange with its own name.
+parked = spec("Queue", "sub-test-torg-codex-dcis-events-parked")
+assert parked["name"] == "torg-codex.dcis-events.parked" and parked["type"] == "quorum" and "arguments" not in parked, parked
+binding = spec("Binding", "sub-test-torg-codex-dcis-events-p0")
+assert {k: v for k, v in binding.items() if k not in ignored} == {
+    "source": "torg-codex.dcis-events.retry", "destination": "torg-codex.dcis-events.parked",
+    "destinationType": "queue", "routingKey": "torg-codex.dcis-events.parked"}, binding
+
 # Group bindings: one per routing key from the foreign exchange.
 for index, key in enumerate(["dcis.mission.*", "dcis.user-profile.#"]):
     binding = spec("Binding", f"sub-test-torg-codex-dcis-events-b{index}")
@@ -152,6 +160,8 @@ assert subs["dcis-events"] == {
     "dead-letter-queue": "torg-codex.dcis-events.dlq",
     "retry": {"enabled": True, "exchange": "torg-codex.dcis-events.retry",
               "queue-prefix": "torg-codex.dcis-events.retry.",
+              "parking-queue": "torg-codex.dcis-events.parked",
+              "parking-routing-key": "torg-codex.dcis-events.parked",
               "delays": ["PT5S", "PT26S", "PT2M15S", "PT11M35S", "PT1H"]}}, subs
 assert subs["cluster-events"] == {
     "exchange": "torg-codex.events", "delivery": "broadcast", "queue": "torg-codex.cluster-events",
@@ -164,7 +174,8 @@ import sys, yaml
 docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
 rule = next(d for d in docs if d["kind"] == "PrometheusRule" and d["metadata"]["name"] == "sub-test-messaging")
 rules = {r["alert"]: r for r in rule["spec"]["groups"][0]["rules"]}
-assert list(rules) == ["MessagingDeadLetterQueueNotEmpty", "MessagingRetriedRepeatedly", "MessagingDeadLetterDropped"], list(rules)
+assert list(rules) == ["MessagingDeadLetterQueueNotEmpty", "MessagingRetriedRepeatedly", "MessagingParkedMessages",
+                       "MessagingDeadLetterDropped"], list(rules)
 retried = rules["MessagingRetriedRepeatedly"]
 assert retried["labels"] == {"severity": "warning", "subscription": "dcis-events"}, retried
 assert retried["for"] == "1m"
@@ -208,6 +219,12 @@ messaging:
       delivery: broadcast
       prefetch: 20
       routingKeys: ["dcis.#"]
+    - name: nopark
+      exchange: dcis.events
+      retry:
+        park: false
+        delays: ["1s"]
+      routingKeys: ["dcis.#"]
     - name: quick
       exchange: dcis.events
       retry:
@@ -224,8 +241,9 @@ docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
 queues = {d["metadata"]["name"]: d["spec"] for d in docs if d["kind"] == "Queue"}
 assert sorted(queues) == sorted([
     "sub-test-torg-codex-plain", "sub-test-torg-codex-norretry", "sub-test-torg-codex-norretry-dlq",
-    "sub-test-torg-codex-fan", "sub-test-torg-codex-quick", "sub-test-torg-codex-quick-dlq",
-    "sub-test-torg-codex-quick-retry-1", "sub-test-torg-codex-quick-retry-2", "sub-test-torg-codex-quick-retry-3"]), sorted(queues)
+    "sub-test-torg-codex-fan", "sub-test-torg-codex-nopark", "sub-test-torg-codex-nopark-dlq",
+    "sub-test-torg-codex-nopark-retry-1", "sub-test-torg-codex-quick", "sub-test-torg-codex-quick-dlq",
+    "sub-test-torg-codex-quick-parked", "sub-test-torg-codex-quick-retry-1", "sub-test-torg-codex-quick-retry-2", "sub-test-torg-codex-quick-retry-3"]), sorted(queues)
 assert "arguments" not in queues["sub-test-torg-codex-plain"], queues["sub-test-torg-codex-plain"]
 assert queues["sub-test-torg-codex-norretry"]["arguments"]["x-dead-letter-routing-key"] == "torg-codex.norretry.dlq"
 assert queues["sub-test-torg-codex-quick"]["arguments"] == {
@@ -234,11 +252,18 @@ assert [queues[f"sub-test-torg-codex-quick-retry-{n}"]["arguments"]["x-message-t
 permission = next(d for d in docs if d["kind"] == "Permission")["spec"]["permissions"]
 assert permission["read"] == "^custom$" and permission["write"] == "^torg-codex\\..*", permission
 exchanges = [d["spec"]["name"] for d in docs if d["kind"] == "Exchange"]
-assert exchanges == ["torg-codex.quick.retry"], exchanges
+assert exchanges == ["torg-codex.nopark.retry", "torg-codex.quick.retry"], exchanges
+assert not [d for d in docs if d["kind"] == "Binding" and d["spec"]["routingKey"] == "torg-codex.nopark.parked"]
 rule = next(d for d in docs if d["kind"] == "PrometheusRule" and d["metadata"]["name"] == "sub-test-messaging")
 alerts = [(r["alert"], r["labels"].get("subscription")) for r in rule["spec"]["groups"][0]["rules"]]
-assert alerts == [("MessagingDeadLetterQueueNotEmpty", "norretry"), ("MessagingDeadLetterQueueNotEmpty", "quick"),
-                  ("MessagingRetriedRepeatedly", "quick"), ("MessagingDeadLetterDropped", None)], alerts
+assert alerts == [("MessagingDeadLetterQueueNotEmpty", "norretry"), ("MessagingDeadLetterQueueNotEmpty", "nopark"),
+                  ("MessagingDeadLetterQueueNotEmpty", "quick"), ("MessagingRetriedRepeatedly", "quick"),
+                  ("MessagingParkedMessages", "quick"), ("MessagingDeadLetterDropped", None)], alerts
+parkedalert = next(r for r in rule["spec"]["groups"][0]["rules"] if r["alert"] == "MessagingParkedMessages")
+assert parkedalert["for"] == "5m" and parkedalert["labels"] == {"severity": "warning", "subscription": "quick"}, parkedalert
+assert parkedalert["expr"].strip() == (
+    'sum by (namespace, vhost, queue) (rabbitmq_detailed_queue_messages{namespace="messaging",'
+    'vhost="torganized-play",queue="torg-codex.quick.parked"}) > 0'), parkedalert["expr"]
 retried = next(r for r in rule["spec"]["groups"][0]["rules"] if r["alert"] == "MessagingRetriedRepeatedly")
 assert retried["expr"].strip().endswith("retry\\.(2|3)`}) > 0"), retried["expr"]
 dropped = next(r for r in rule["spec"]["groups"][0]["rules"] if r["alert"] == "MessagingDeadLetterDropped")
@@ -258,6 +283,10 @@ assert "prefetch" not in consumers["plain-in-0"]["consumer"], consumers
 assert consumers["fan-in-0"]["consumer"]["prefetch"] == 20, consumers
 subs = config["torg"]["events"]["subscriptions"]
 assert "dead-letter-queue" not in subs["plain"] and "retry" not in subs["plain"], subs["plain"]
+assert subs["nopark"]["retry"] == {"enabled": True, "exchange": "torg-codex.nopark.retry",
+                                   "queue-prefix": "torg-codex.nopark.retry.", "delays": ["PT1S"]}, subs["nopark"]
+assert subs["quick"]["retry"]["parking-queue"] == "torg-codex.quick.parked", subs["quick"]
+assert subs["quick"]["retry"]["parking-routing-key"] == "torg-codex.quick.parked", subs["quick"]
 assert subs["norretry"]["retry"] == {"enabled": False} and subs["norretry"]["dead-letter-queue"] == "torg-codex.norretry.dlq", subs
 assert subs["quick"]["retry"]["delays"] == ["PT0.500S", "PT1M30S", "PT24H"], subs["quick"]
 PY
@@ -329,6 +358,16 @@ messaging:
         delays: []
 YAML
 reject 'retry.delays must list at least one delay' -f "$work/empty-values.yaml"
+reject 'retry.park needs retry.enabled: true' \
+  --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
+  --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].retry.enabled=false' \
+  --set 'messaging.subscriptions[0].retry.park=true'
+reject 'retry.park must be true or false' \
+  --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
+  --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].retry.park=yes'
+reject 'declares a retry resource of the subscription "a"' \
+  --set 'messaging.queues[0].name=torg-codex.a.parked' --set 'messaging.subscriptions[0].name=a' \
+  --set 'messaging.subscriptions[0].exchange=a.events' --set 'messaging.subscriptions[0].routingKeys[0]=a.#'
 reject 'retry.delays contains soon' \
   --set 'messaging.subscriptions[0].name=a' --set 'messaging.subscriptions[0].exchange=a.events' \
   --set 'messaging.subscriptions[0].routingKeys[0]=a.#' --set 'messaging.subscriptions[0].retry.delays[0]=soon'

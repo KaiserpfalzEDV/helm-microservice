@@ -465,6 +465,11 @@ required) renders:
   `<prefix>.<name>`. The application publishes to the retry exchange with the
   routing key `<prefix>.<name>.retry.<n>`; publishing through the default
   exchange would need write permission on `amq.default`, that is on every queue.
+* With `retry.park` (default `true`): the quorum `Queue` `<prefix>.<name>.parked`
+  (no TTL, no dead-lettering), bound to the retry exchange with the routing key
+  `<prefix>.<name>.parked`. The application parks a message there after the last
+  retry and logs it as an error; somebody replays it by hand (shovel from
+  `.parked` to the main queue in the management UI, see the user documentation).
 * The permission stays on the prefix: the operator creates the bindings, so the
   application needs no read permission on the source exchange.
   `messaging.permissions.read` and `.write` still override it.
@@ -477,11 +482,14 @@ required) renders:
   `torg.events.subscriptions.<name>.exchange`, `.delivery`, `.queue`,
   `.routing-keys`, with `deadLetter` also `.dead-letter-queue` and
   `.retry.enabled`, `.retry.exchange`, `.retry.queue-prefix`, and
-  `.retry.delays` (ISO 8601, for example `PT2M15S`).
+  `.retry.delays` (ISO 8601, for example `PT2M15S`), and with `retry.park` also
+  `.retry.parking-queue` and `.retry.parking-routing-key` (both `<prefix>.<name>.parked`).
 * With `monitor.enabled`, the `PrometheusRule` `<fullname>-messaging`:
   `MessagingRetriedRepeatedly` (a retry queue above
   `messaging.alerts.retriesBeforeWarning` holds messages),
-  `MessagingDeadLetterDropped` (`torg_events_dead_letter_dropped_total`), and
+  `MessagingParkedMessages` (the parking queue is not empty for 5 minutes),
+  `MessagingDeadLetterDropped` (`torg_events_dead_letter_dropped_total`; with
+  parking only when parking fails), and
   `MessagingDeadLetterQueueNotEmpty`. The depth of
   `rabbitmq_detailed_queue_messages` per `queue` shows the dead letters per
   retry level.

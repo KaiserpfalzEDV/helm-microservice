@@ -101,8 +101,8 @@ style ("2m15s") accepts one unit only. Call with the string.
 {{- end }}
 
 {{/*
-Retry of a subscription as JSON: {"enabled": bool, "delays": [...]}. It is enabled for delivery group with deadLetter
-unless retry.enabled is false. Default delays: 5s, 26s, 2m15s, 11m35s, and 1h. Call with the subscription.
+Retry of a subscription as JSON: {"enabled": bool, "park": bool, "delays": [...]}. It is enabled for delivery group with deadLetter
+unless retry.enabled is false. "park" (retry.park, default true) is true only with an enabled retry. Default delays: 5s, 26s, 2m15s, 11m35s, and 1h. Call with the subscription.
 */}}
 {{- define "microservice.messaging.subscriptionRetry" -}}
 {{- $retry := default dict .retry -}}
@@ -110,7 +110,8 @@ unless retry.enabled is false. Default delays: 5s, 26s, 2m15s, 11m35s, and 1h. C
 {{- if and (eq (default "group" .delivery) "group") (or (not (hasKey . "deadLetter")) .deadLetter) (or (not (hasKey $retry "enabled")) $retry.enabled) -}}
 {{- $enabled = true -}}
 {{- end -}}
-{{- dict "enabled" $enabled "delays" (default (list "5s" "26s" "2m15s" "11m35s" "1h") $retry.delays) | toJson -}}
+{{- $park := and $enabled (or (not (hasKey $retry "park")) $retry.park) -}}
+{{- dict "enabled" $enabled "park" (ternary true false (default false $park)) "delays" (default (list "5s" "26s" "2m15s" "11m35s" "1h") $retry.delays) | toJson -}}
 {{- end }}
 
 {{/*
@@ -148,6 +149,8 @@ messaging.queues and messaging.exchanges with the name of a queue or exchange th
 {{- if not (kindIs "map" $sub.retry) }}{{ fail (printf "%s.retry must be a map with enabled and delays (subscription %q)" $at $sub.name) }}{{ end -}}
 {{- if eq $delivery "broadcast" }}{{ fail (printf "%s.retry is only for delivery group: a stream has no dead-lettering (subscription %q)" $at $sub.name) }}{{ end -}}
 {{- if and (hasKey $sub "deadLetter") (not $sub.deadLetter) (or $sub.retry.enabled (hasKey $sub.retry "delays")) }}{{ fail (printf "%s.retry needs deadLetter: true, because the retry starts at the dead-letter queue (subscription %q)" $at $sub.name) }}{{ end -}}
+{{- if and (hasKey $sub.retry "park") (not (kindIs "bool" $sub.retry.park)) }}{{ fail (printf "%s.retry.park must be true or false (subscription %q)" $at $sub.name) }}{{ end -}}
+{{- if and (hasKey $sub.retry "park") $sub.retry.park (hasKey $sub.retry "enabled") (not $sub.retry.enabled) }}{{ fail (printf "%s.retry.park needs retry.enabled: true, because the parking queue is the end of the retry (subscription %q)" $at $sub.name) }}{{ end -}}
 {{- if hasKey $sub.retry "delays" -}}
 {{- if not (and (kindIs "slice" $sub.retry.delays) $sub.retry.delays) }}{{ fail (printf "%s.retry.delays must list at least one delay, e.g. 5s (subscription %q)" $at $sub.name) }}{{ end -}}
 {{- range $sub.retry.delays -}}
@@ -155,7 +158,7 @@ messaging.queues and messaging.exchanges with the name of a queue or exchange th
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- if or (hasKey $exchanges (printf "%s.retry" $queue)) (hasKey $queues (printf "%s.retry.1" $queue)) }}{{ fail (printf "messaging.exchanges or messaging.queues declares a retry resource of the subscription %q, which the chart creates itself" $sub.name) }}{{ end -}}
+{{- if or (hasKey $exchanges (printf "%s.retry" $queue)) (hasKey $queues (printf "%s.retry.1" $queue)) (hasKey $queues (printf "%s.parked" $queue)) }}{{ fail (printf "messaging.exchanges or messaging.queues declares a retry resource of the subscription %q, which the chart creates itself" $sub.name) }}{{ end -}}
 {{- end -}}
 {{- end }}
 
@@ -239,6 +242,10 @@ torg:
 {{- if $retry.enabled }}
           exchange: {{ printf "%s.retry" $queue | quote }}
           queue-prefix: {{ printf "%s.retry." $queue | quote }}
+{{- if $retry.park }}
+          parking-queue: {{ printf "%s.parked" $queue | quote }}
+          parking-routing-key: {{ printf "%s.parked" $queue | quote }}
+{{- end }}
           delays:
 {{- range $retry.delays }}
             - {{ include "microservice.messaging.delayIso" . | quote }}

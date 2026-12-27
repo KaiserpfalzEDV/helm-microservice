@@ -457,7 +457,7 @@ messaging:
   # Subscriptions: events of an exchange (often of another application) that the application consumes. Every entry
   # creates the Queue "<prefix>.<name>", one Binding per routing key from the exchange to it, for "delivery: group" the
   # dead-letter Queue "<prefix>.<name>.dlq" with the retry Exchange "<prefix>.<name>.retry" and the retry Queues
-  # "<prefix>.<name>.retry.<n>". The read permission stays on the prefix (the operator creates the bindings, so the
+  # "<prefix>.<name>.retry.<n>" and the parking Queue "<prefix>.<name>.parked". The read permission stays on the prefix (the operator creates the bindings, so the
   # application needs no read permission on the source exchange). application-messaging.yaml
   # gets the Spring Cloud Stream binding "<name>-in-0" and torg.events.subscriptions.<name>. The chart does not create the
   # source exchange: the publisher creates it; for an exchange of this application list it in "exchanges". Rendering
@@ -476,14 +476,18 @@ messaging:
   #  retry:                    # group with deadLetter only; enabled by default
   #    enabled: true
   #    delays: [5s, 26s, 2m15s, 11m35s, 1h]  # one retry queue "<prefix>.<name>.retry.<n>" per delay (units ms, s, m, h, d)
+  #    park: true              # default true: parking queue "<prefix>.<name>.parked" for messages after the last retry
   #  queueArguments: {}        # optional, overrides the arguments the chart sets on the queue
   # Alerts of the PrometheusRule "<fullname>-messaging" (with monitor.enabled and subscriptions with a dead-letter queue):
   # MessagingRetriedRepeatedly (warning, a retry queue above retriesBeforeWarning holds messages),
-  # MessagingDeadLetterDropped (droppedSeverity, the application discarded messages after the last retry), and
+  # MessagingParkedMessages (warning, the parking queue is not empty for parkedFor),
+  # MessagingDeadLetterDropped (droppedSeverity, the application discarded messages after the last retry; with
+  # retry.park only when parking fails), and
   # MessagingDeadLetterQueueNotEmpty (warning, the dead-letter queue is not empty for deadLetterQueueFor).
   alerts:
     retriesBeforeWarning: 2
     retriedFor: 1m
+    parkedFor: 5m
     deadLetterQueueFor: 10m
     droppedSeverity: critical
 

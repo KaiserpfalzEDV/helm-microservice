@@ -224,6 +224,45 @@ spec:
   rabbitmqClusterReference:
     {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
 {{- end }}
+{{- if $retry.park }}
+{{- $parked := printf "%s.parked" $queue }}
+---
+# Parking queue of the subscription "{{ $subscription.name }}": the application parks a message here after the last retry.
+# Nobody consumes it, it has no TTL and no dead-lettering, and an operator replays its messages by hand.
+# noinspection KubernetesUnknownResourcesInspection
+kind: Queue
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.resourceName" (dict "root" $ "name" $parked) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  name: {{ $parked | quote }}
+  vhost: {{ $vhost | quote }}
+  type: quorum
+  durable: true
+  autoDelete: false
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+---
+# noinspection KubernetesUnknownResourcesInspection
+kind: Binding
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: rabbitmq.com/v1beta1
+metadata:
+  name: {{ include "microservice.messaging.subscriptionBindingName" (dict "root" $ "queue" $queue "kind" "p" "index" 0) }}
+  labels:
+    {{- include "microservice.messaging.labels" $ | nindent 4 }}
+spec:
+  vhost: {{ $vhost | quote }}
+  source: {{ printf "%s.retry" $queue | quote }}
+  destination: {{ $parked | quote }}
+  destinationType: queue
+  routingKey: {{ $parked | quote }}
+  rabbitmqClusterReference:
+    {{- toYaml $.Values.messaging.rabbitmqClusterReference | nindent 4 }}
+{{- end }}
 {{- end }}
 {{- range $index, $routingKey := $subscription.routingKeys }}
 ---
@@ -315,6 +354,9 @@ spec:
 {{- $rules = append $rules (dict "kind" "retried" "subscription" $subscription.name "queue" $queue "levels" (join "|" $levels)) }}
 {{- end }}
 {{- $retried = true }}
+{{- if $retry.park }}
+{{- $rules = append $rules (dict "kind" "parked" "subscription" $subscription.name "queue" $queue) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if $retried }}
@@ -350,6 +392,17 @@ spec:
           annotations:
             summary: "Messages of {{ $rule.queue }} wait for a retry after more than {{ $threshold }} failed attempts"
             description: "Queue {{ "{{ $labels.queue }}" }} holds {{ "{{ $value }}" }} messages. A consumer of the subscription {{ $rule.subscription }} fails on the same events again and again; look for the ERROR logs of the application."
+        {{- else if eq $rule.kind "parked" }}
+        - alert: MessagingParkedMessages
+          expr: |
+            sum by (namespace, vhost, queue) (rabbitmq_detailed_queue_messages{ {{- $broker -}},queue="{{ $rule.queue }}.parked"}) > 0
+          for: {{ default "5m" $alerts.parkedFor }}
+          labels:
+            severity: warning
+            subscription: {{ $rule.subscription | quote }}
+          annotations:
+            summary: "Parked messages of {{ $rule.queue }} wait for a manual replay"
+            description: "Queue {{ $rule.queue }}.parked holds {{ "{{ $value }}" }} messages that failed after the last retry. Fix the cause, then replay them to {{ $rule.queue }} (RabbitMQ management UI: shovel or move messages)."
         {{- else if eq $rule.kind "dropped" }}
         - alert: MessagingDeadLetterDropped
           expr: |
