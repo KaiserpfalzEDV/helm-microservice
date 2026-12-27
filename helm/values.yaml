@@ -240,6 +240,11 @@ dbUpdate:
   # its secret to exist before the sync. Use Sync (with a later sync wave than the database) when this chart
   # creates the database itself (postgres.enabled).
   hook: PreSync
+  # Argo CD sync wave of the job (annotation argocd.argoproj.io/sync-wave); empty sets none. With hook: Sync, the job
+  # runs after all resources of the earlier waves, e.g. after the Database resource of postgres.extensions
+  # (postgres.extensionsSyncWave) when the wave is higher. A PreSync job runs before every resource of the sync, the
+  # Database resource included.
+  syncWave: ""
   image:
     repository: changeme
     # Defaults to image.tag, so the database update and the application have the same version.
@@ -504,6 +509,21 @@ postgres:
   lazyConnections: ""
   fullnameOverride: *dbName
   secret: {}
+  # Extensions of the application database (postgres.cluster.initdb.database). The chart renders a CloudNativePG
+  # Database resource "<cluster>-<database>-extensions" for the existing database; the operator creates the extensions
+  # as the superuser of the server, so untrusted extensions such as vector or postgis need no superuser rights for the
+  # application account. The Postgres image must contain the extension. Default: none, no resource. The resource
+  # never drops the database (databaseReclaimPolicy retain). Choose "schema" deliberately: the Torg systems keep
+  # nothing in "public". The operator creates the schema (owner: postgres.cluster.initdb.owner) when it is not "public".
+  extensions: []
+  #- name: vector
+  #  schema: extensions   # optional; creates the schema
+  #  version: "0.8.0"     # optional; installs or updates to this version
+  #  ensure: present      # present (default) or absent
+  # Argo CD sync wave of the Database resource. The cluster is wave 0. Argo CD applies the resource in this wave but
+  # does not wait until the operator has created the extensions (status.applied), unless Argo CD has a health check for
+  # the kind Database. The db-update job needs the extensions: see dbUpdate.syncWave.
+  extensionsSyncWave: "1"
   cluster:
     instances: 1
     resources:
@@ -516,8 +536,13 @@ postgres:
     initdb:
       database: app
       owner: app
-      postInitApplicationSQL:
-        - ALTER ROLE app WITH SUPERUSER
+      # The application account "app" is no superuser, and the application and the db-updater never need one. Do not
+      # grant superuser rights here. Extensions come from postgres.extensions.
+      postInitApplicationSQL: []
+    # No superuser account of the database server: the operator does not generate the Secret "<cluster>-superuser", and
+    # the password of the role postgres is blank. The chart and the db-updater never read that Secret. true brings it
+    # back (the optional console of the cluster chart needs it).
+    enableSuperuserAccess: false
     # Metrics of the cluster: the subchart creates the PodMonitor "<cluster>-cluster-podmonitor" (port 9187). With
     # monitor.enabled this chart adds the PrometheusRule "<fullname>-postgres" (see cnpg.alerts); the subchart's own
     # PrometheusRule stays disabled, because this chart renders the same CloudNativePG default alerts and leaves out

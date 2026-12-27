@@ -299,4 +299,65 @@ spec:
             description: "WAL files pile up on the data volume, and point-in-time recovery has a gap."
         {{- end }}
 {{- end }}
+{{- /* Extensions of the application database, created by the CloudNativePG operator (no superuser for the application). */}}
+{{- with .Values.postgres.extensions }}
+{{- $database := dig "cluster" "initdb" "database" "app" $.Values.postgres }}
+{{- $owner := dig "cluster" "initdb" "owner" "app" $.Values.postgres }}
+{{- $seen := dict }}
+{{- $schemas := list }}
+{{- range $index, $extension := . }}
+{{- $at := printf "postgres.extensions[%d]" $index }}
+{{- if not (and (kindIs "map" $extension) (kindIs "string" $extension.name) $extension.name) }}{{ fail (printf "%s.name is required" $at) }}{{ end }}
+{{- if not (regexMatch "^[a-zA-Z_][a-zA-Z0-9_-]*$" $extension.name) }}{{ fail (printf "%s.name %q is no extension name: use letters, digits, dashes, and underscores" $at $extension.name) }}{{ end }}
+{{- if hasKey $seen $extension.name }}{{ fail (printf "%s.name %q is used twice in postgres.extensions" $at $extension.name) }}{{ end }}
+{{- $_ := set $seen $extension.name true }}
+{{- if not (has (default "present" $extension.ensure) (list "present" "absent")) }}{{ fail (printf "%s.ensure %q is unknown: use present or absent (extension %q)" $at $extension.ensure $extension.name) }}{{ end }}
+{{- if and $extension.schema (not (regexMatch "^[a-z_][a-z0-9_]{0,62}$" (toString $extension.schema))) }}{{ fail (printf "%s.schema %q must be a lowercase SQL identifier of at most 63 characters (extension %q)" $at $extension.schema $extension.name) }}{{ end }}
+{{- if and $extension.schema (ne (default "present" $extension.ensure) "absent") (ne (toString $extension.schema) "public") (not (has (toString $extension.schema) $schemas)) }}
+{{- $schemas = append $schemas (toString $extension.schema) }}
+{{- end }}
+{{- end }}
+---
+# Extensions of the database "{{ $database }}", created by the CloudNativePG operator as the superuser of the database
+# server, so the application account needs no superuser rights. The resource manages an existing database: the
+# reclaim policy "retain" keeps the database when this resource is deleted, and the chart never sets "ensure" for
+# the database itself. The operator reconciles only the listed extensions and schemas.
+# noinspection KubernetesUnknownResourcesInspection
+kind: Database
+# noinspection KubernetesUnknownResourcesInspection
+apiVersion: postgresql.cnpg.io/v1
+metadata:
+  name: {{ printf "%s-%s-extensions" (include "microservice.postgres.clusterName" $) ($database | replace "_" "-") | trunc 63 | trimSuffix "-" }}
+  namespace: {{ $.Values.postgres.namespaceOverride | default $.Release.Namespace }}
+  labels:
+    {{- include "microservice.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: db
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ $.Values.postgres.extensionsSyncWave | quote }}
+spec:
+  name: {{ $database | quote }}
+  owner: {{ $owner | quote }}
+  cluster:
+    name: {{ include "microservice.postgres.clusterName" $ }}
+  databaseReclaimPolicy: retain
+  {{- if $schemas }}
+  schemas:
+    {{- range $schemas }}
+    - name: {{ . }}
+      owner: {{ $owner | quote }}
+      ensure: present
+    {{- end }}
+  {{- end }}
+  extensions:
+    {{- range $extension := . }}
+    - name: {{ $extension.name }}
+      ensure: {{ default "present" $extension.ensure }}
+      {{- with $extension.version }}
+      version: {{ . | toString | quote }}
+      {{- end }}
+      {{- with $extension.schema }}
+      schema: {{ . }}
+      {{- end }}
+    {{- end }}
+{{- end }}
 {{- end }}

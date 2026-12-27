@@ -29,6 +29,15 @@ Entries marked **Breaking** need an action before the upgrade.
   Prometheus.
   Add every other client of the database to `cnpg.networkPolicy.extraClients` before you upgrade.
   See xref:configuration/postgresql.adoc#network-access[].
+* The application account `app` of the PostgreSQL cluster is no superuser any more.
+  The default of `postgres.cluster.initdb.postInitApplicationSQL` is empty, and the default of
+  `postgres.cluster.enableSuperuserAccess` is `false`, so the operator creates no Secret `<cluster>-superuser`.
+  The bootstrap SQL runs only for new clusters: an existing cluster keeps the superuser right of `app` until you run
+  `ALTER ROLE app NOSUPERUSER`.
+  With the new default of `enableSuperuserAccess`, the operator deletes a generated Secret `<cluster>-superuser` of an
+  existing cluster.
+  Move statements that need superuser rights, such as `CREATE EXTENSION` of an untrusted extension, to
+  `postgres.extensions`, and follow the runbook in xref:configuration/postgresql.adoc#superuser-runbook[].
 * `postgres.injectEnvironment` no longer injects `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and
   `SPRING_DATASOURCE_PASSWORD`.
   It enables the profile `jdbc` with `application-jdbc.yaml`.
@@ -76,6 +85,9 @@ See xref:configuration/spring-configuration-files.adoc#secret-reader[].
 * Init containers (`initContainers`), data images (`dataImages`), and `dbUpdate.command` and `dbUpdate.args`, see
   xref:configuration/data-images.adoc[].
 * Optional RabbitMQ messaging, see xref:configuration/messaging.adoc[].
+* `postgres.extensions` creates extensions through the `Database` resource of CloudNativePG, and `dbUpdate.syncWave` sets a
+  sync wave for the db-update job.
+  See xref:configuration/postgresql.adoc#extensions[].
 * RabbitMQ subscriptions (`messaging.subscriptions`): queues, bindings, dead-letter and retry queues, and the Spring Cloud Stream configuration of an application that consumes events
   of an exchange.
   See xref:configuration/messaging.adoc#subscriptions[].

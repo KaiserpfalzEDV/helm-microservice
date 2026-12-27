@@ -11,11 +11,27 @@ microservice's full name followed by `-db` for each release. The upstream
 chart does not evaluate Helm templates in `fullnameOverride`.
 
 The default cluster has one instance and initializes an `app` database owned
-by `root`. CloudNativePG generates the password in the `<cluster>-app` Secret;
-the initialization SQL grants `root` superuser privileges. This account is
-also used by the microservice. Changing the bootstrap owner requires updating
-the initialization SQL. Bootstrap settings apply only when the cluster is
-first created.
+by the role `app`. CloudNativePG generates the password in the `<cluster>-app`
+Secret. The role is no superuser (`postInitApplicationSQL` is empty), and the
+cluster has no superuser account (`postgres.cluster.enableSuperuserAccess:
+false`, so no Secret `<cluster>-superuser`). The microservice and the
+db-update job use `app`. Changing the bootstrap owner requires updating the
+initialization SQL. Bootstrap settings apply only when the cluster is first
+created; an existing cluster keeps its roles, see the runbook in
+`docs/modules/ROOT/pages/configuration/postgresql.adoc`.
+
+`postgres.extensions` (default empty, no resource) lists extensions, such as
+the untrusted `vector` and `postgis`: the chart renders a CloudNativePG
+`Database` resource `<cluster>-<database>-extensions` for the existing
+database (`name`, optional `schema`, `version`, `ensure`; the schema is created
+with the owner `postgres.cluster.initdb.owner`), and the operator creates the
+extensions as the server's superuser. The reclaim policy is `retain`: deleting
+the resource never drops the database. The Postgres image must contain the
+extension. Argo CD applies the resource in the wave
+`postgres.extensionsSyncWave` (default `"1"`) but waits for the operator only
+with a health check for the kind `Database`; use `dbUpdate.hook: Sync` and
+`dbUpdate.syncWave` after it. Run the checks with
+`bash helm/tests/render-postgres-extensions.sh`.
 
 With `postgres.injectEnvironment: true` (default), the application gets the
 profile `jdbc`: External Secrets builds the `Secret` `<fullname>-jdbc` with

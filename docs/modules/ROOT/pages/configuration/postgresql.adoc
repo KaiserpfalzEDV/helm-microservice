@@ -13,13 +13,22 @@ Set `postgres.enabled: true`.
 Set `postgres.fullnameOverride` to the full name of the microservice followed by `-db` for each release.
 The upstream chart does not evaluate Helm templates in `fullnameOverride`.
 
-The default cluster has one instance and initialises an `app` database owned by `root`.
+The default cluster has one instance and initialises an `app` database owned by the role `app`.
 CloudNativePG generates the password in the Secret `<cluster>-app`.
-The initialisation SQL grants `root` superuser privileges.
-The microservice uses this account, too.
+The microservice and the {gloss_db-update-job} use this account.
+The role `app` is no superuser: the default of `postgres.cluster.initdb.postInitApplicationSQL` is empty.
+The role owns the database, so it can create schemas, tables, and the Liquibase tables.
+Use `postgres.extensions` for extensions that need superuser rights, see <<extensions>>.
+
+The cluster has no superuser account for people or tools: `postgres.cluster.enableSuperuserAccess` is `false`.
+The operator then does not create the Secret `<cluster>-superuser` and blanks the password of the role `postgres`.
+The chart, the db-updater, the backups, and the monitoring never read this Secret.
+Only the optional console of the cluster chart needs it.
+Set `postgres.cluster.enableSuperuserAccess: true` to bring it back.
 
 Changing the bootstrap owner requires an update of the initialisation SQL.
 Bootstrap settings apply only when the cluster is first created.
+An existing cluster keeps its roles, see <<superuser-runbook>>.
 
 == Profile jdbc
 
@@ -40,6 +49,119 @@ xref:configuration/spring-configuration-files.adoc#secret-reader[].
 
 The {gloss_db-update-job} still reads `<cluster>-app` directly.
 It runs as a hook before the `ExternalSecret` may exist.
+
+[[extensions, Extensions]]
+== Extensions
+
+Some extensions are not trusted: only a superuser may run `CREATE EXTENSION` for them, for example `vector` and
+`postgis`.
+The role `app` has no such right.
+Use `postgres.extensions` instead of a changeset.
+The chart then renders the CloudNativePG resource `Database` for the existing application database, and the operator
+creates the extensions as the superuser of the server.
+
+[source,yaml]
+----
+postgres:
+  extensions:
+    - name: vector
+      schema: extensions
+      version: "0.8.0"
+    - name: pg_trgm
+----
+
+[cols="<.<2,<.<2,<.<7a",options="header",frame="topbot",grid="rows"]
+|===
+| Value | Default | Meaning
+
+| `name`
+| required
+| Name of the extension.
+
+| `schema`
+| ./.
+| Schema of the extension.
+The chart adds the schema to the resource (`spec.schemas`) with the owner `postgres.cluster.initdb.owner`, so that the
+operator creates it before the extension.
+`public` needs no entry.
+
+| `version`
+| ./.
+| Version to install or to update to.
+
+| `ensure`
+| `present`
+| `present` or `absent`.
+|===
+
+The default is an empty list.
+The chart then renders no `Database` resource.
+Rendering fails for a missing, malformed, or duplicate `name`, an unknown `ensure`, and a `schema` that is no lowercase
+SQL identifier.
+
+The resource is named `<cluster>-<database>-extensions`.
+It declares the database `postgres.cluster.initdb.database` with the owner `postgres.cluster.initdb.owner`, which
+matches the database that the bootstrap created.
+The chart sets `databaseReclaimPolicy: retain` and never sets `ensure` for the database itself.
+Deleting the resource, also by pruning in Argo CD, therefore never drops the database.
+The operator reconciles only the listed extensions and schemas and leaves all others as they are.
+Do not declare the same database in `postgres.databases` of the cluster chart as well.
+
+Follow these rules:
+
+* The Postgres image of the cluster must contain the extension.
+  The operator cannot install files into the image.
+  Use an image that ships the extension, for example through the `ClusterImageCatalog`.
+* Choose the schema deliberately.
+  The Torg systems keep nothing in `public`, so give the extension a schema of its own, for example `extensions`.
+  The application must find its objects: use the schema name in queries and types, or add the schema to the
+  `search_path` of the role.
+* Objects of the extension belong to the superuser.
+  The application uses them with the rights that the extension grants to everybody, or with a `GRANT`.
+
+[[extension-order, Order of the Extensions and the Database Update]]
+=== Order of the Extensions and the Database Update
+
+The operator creates the extensions after the cluster is ready and after the resource exists.
+The db-update job needs them before its first changeset that uses them.
+Argo CD gives the following guarantees, and only these:
+
+* It applies the resources in the order of their sync waves, and it runs a `PreSync` hook before every other resource of
+  the sync.
+  A `PreSync` db-update job therefore runs before the `Database` resource of the same sync.
+  The job fails when a changeset needs an extension that the operator has not created yet.
+* A `Sync` hook with a sync wave runs after the resources of the earlier waves.
+  Argo CD waits for each resource of a wave to become healthy.
+  For a kind without a health check, this means only that the resource was applied.
+  The operator needs more time than that: it sets `status.applied: true` when the extension exists.
+* Argo CD has no health check for the kind `Database` that I could confirm.
+  Without one, the job may start before the extension exists.
+
+Use this order:
+
+. Set `postgres.extensionsSyncWave` (default `"1"`) lower than `dbUpdate.syncWave`, and set `dbUpdate.hook: Sync`
+  with `dbUpdate.syncWave: "2"`.
+. Add a health check for the kind `Database` in `argocd-cm`, so that Argo CD waits for the operator:
++
+[source,yaml]
+----
+resource.customizations.health.postgresql.cnpg.io_Database: |
+  hs = {}
+  if obj.status ~= nil and obj.status.applied == true and obj.status.observedGeneration == obj.metadata.generation then
+    hs.status = "Healthy"
+    hs.message = "applied"
+  elseif obj.status ~= nil and obj.status.applied == false then
+    hs.status = "Degraded"
+    hs.message = obj.status.message
+  else
+    hs.status = "Progressing"
+    hs.message = "waiting for the operator"
+  end
+  return hs
+----
+. Without the health check, add the extension in one release and the changesets that use it in the next release.
+
+A changeset that tries `CREATE EXTENSION` for an untrusted extension fails with `permission denied to create extension`.
 
 == Read-Only Pool
 
@@ -189,6 +311,85 @@ They read the metrics of the backup method:
 
 Both methods read WAL archiving from `pg_stat_archiver`.
 
+[[superuser-runbook, Runbook for Existing Databases]]
+== Runbook for Existing Databases
+
+The initialisation SQL runs only when CloudNativePG creates the cluster.
+A cluster that was created with `ALTER ROLE app WITH SUPERUSER` keeps this right until somebody removes it.
+Remove it by hand, first on the development instance and, after a check there, on production.
+
+*Breaking.* An application or a changeset that relied on superuser rights of `app` fails afterwards, for example a
+`CREATE EXTENSION` of an untrusted extension, `COPY` from a file, or `CREATE ROLE`.
+Move extensions to `postgres.extensions` before you start.
+With `enableSuperuserAccess: false` on an existing cluster, the operator also deletes the Secret `<cluster>-superuser`
+if it created it, and blanks the password of the role `postgres`: nothing may read that Secret any more.
+
+Objects that another role owns lock `app` out as soon as it is no superuser.
+The check in step 1 finds them.
+
+Open a SQL session on the primary as the database superuser of the pod.
+The pod user `postgres` connects through the local socket without a password:
+
+[source,shell]
+----
+kubectl -n <namespace> exec -it <cluster>-1 -c postgres -- psql -d app
+----
+
+. *Check the roles and the owners before.*
++
+[source,sql]
+----
+SELECT rolname, rolsuper FROM pg_roles WHERE rolname IN ('app', 'postgres');
+
+SELECT 'database' AS kind, datname AS name, pg_get_userbyid(datdba) AS owner
+  FROM pg_database WHERE datname = current_database()
+UNION ALL SELECT 'schema', nspname, pg_get_userbyid(nspowner) FROM pg_namespace
+  WHERE nspname !~ '^(pg_|information_schema$)'
+UNION ALL SELECT 'relation', n.nspname || '.' || c.relname, pg_get_userbyid(c.relowner)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname !~ '^(pg_|information_schema$)' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+UNION ALL SELECT 'function', n.nspname || '.' || p.proname, pg_get_userbyid(p.proowner)
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname !~ '^(pg_|information_schema$)'
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+UNION ALL SELECT 'type', n.nspname || '.' || t.typname, pg_get_userbyid(t.typowner)
+  FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+  WHERE n.nspname !~ '^(pg_|information_schema$)' AND t.typtype IN ('e', 'd', 'c')
+    AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.reltype = t.oid)
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = t.oid AND d.deptype = 'e')
+ORDER BY 1, 2;
+
+SELECT extname, extnamespace::regnamespace AS schema, pg_get_userbyid(extowner) AS owner FROM pg_extension;
+----
++
+Every row, except the extensions and the objects of an extension, must show the owner `app`.
+. *Fix foreign owners.*
+  For each row with another owner, run `ALTER <kind> <name> OWNER TO app;`, for example
+  `ALTER TABLE dcis.dcis_note OWNER TO app;`.
+  Leave extensions and their objects alone.
+  Run the query of step 1 again until no foreign owner is left.
+. *Move the extensions.*
+  Add the extensions that the changesets or the application need to `postgres.extensions`, and remove the
+  `ALTER ROLE app WITH SUPERUSER` entry from `postgres.cluster.initdb.postInitApplicationSQL`.
+  The entry has no effect on an existing cluster.
+. *Take the superuser right away.*
++
+[source,sql]
+----
+ALTER ROLE app NOSUPERUSER;
+----
+. *Restart the application pods and run the db-update job.*
+  A connection keeps the right that it had when it started, so old connections stay privileged until the pods restart.
+  Sync the application in Argo CD, so that the job runs as plain `app`.
+. *Check after.*
+  Run the query of step 1 again: `rolsuper` of `app` is `f`, and no foreign owner appears.
+  The log of the job ends with `Update has been successful`, and the application starts.
+  A connection as `app` reads and writes the tables (`SELECT`, `INSERT`, `UPDATE`, `DELETE`).
+. *Roll back.*
+  If something fails because of a missing right, run `ALTER ROLE app SUPERUSER;` and restart the pods.
+  The ownership of the objects is the same as before.
+  Find the missing right, fix the owner or the extension, and repeat from step 4.
+
 == Rendering Checks
 
 Run the rendering checks from the repository root:
@@ -196,4 +397,5 @@ Run the rendering checks from the repository root:
 [source,shell]
 ----
 bash helm/tests/render-postgres.sh
+bash helm/tests/render-postgres-extensions.sh
 ----

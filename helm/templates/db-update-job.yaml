@@ -23,6 +23,9 @@ metadata:
   annotations:
     argocd.argoproj.io/hook: {{ .Values.dbUpdate.hook }}
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    {{- with .Values.dbUpdate.syncWave }}
+    argocd.argoproj.io/sync-wave: {{ . | quote }}
+    {{- end }}
     helm.sh/hook: pre-install,pre-upgrade
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
